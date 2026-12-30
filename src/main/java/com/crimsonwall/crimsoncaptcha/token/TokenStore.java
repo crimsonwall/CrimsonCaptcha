@@ -131,7 +131,8 @@ public final class TokenStore {
                 }
             }
         }
-        return bestSameHost != null ? bestSameHost : bestAny;
+        // A known target host gets only tokens of that host.
+        return wanted.isEmpty() ? bestAny : bestSameHost;
     }
 
     private static String hostOfKey(String key) {

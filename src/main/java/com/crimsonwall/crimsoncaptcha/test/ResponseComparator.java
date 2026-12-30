@@ -18,6 +18,7 @@
 package com.crimsonwall.crimsoncaptcha.test;
 
 import java.net.URI;
+import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -91,6 +92,14 @@ public final class ResponseComparator {
 
     /** Fingerprints a response (message without response yields {@link ResponseFingerprint#NONE}). */
     public ResponseFingerprint fingerprint(HttpMessage msg) {
+        return fingerprint(msg, null);
+    }
+
+    /**
+     * Fingerprints a response after removal of a value that the request sent. A page that only
+     * echoes the value then gives the same fingerprint.
+     */
+    ResponseFingerprint fingerprint(HttpMessage msg, String sentValue) {
         if (msg == null
                 || msg.getResponseHeader() == null
                 || msg.getResponseHeader().isEmpty()) {
@@ -101,11 +110,67 @@ public final class ResponseComparator {
         ResponseFingerprint.RedirectClass redirect = redirectClass(msg);
 
         String body = msg.getResponseBody() == null ? "" : msg.getResponseBody().toString();
+        String target = redirectTarget(msg);
+        if (sentValue != null && !sentValue.isEmpty()) {
+            body = stripEcho(body, sentValue);
+            target = stripEcho(target, sentValue);
+        }
         String masked = normaliseBody(body);
-        boolean markers = CHALLENGE_MARKERS.matcher(body).find();
+        boolean markers = CHALLENGE_MARKERS.matcher(VisibleText.of(body)).find();
         String contentType = mediaType(msg.getResponseHeader().getHeader("Content-Type"));
         return new ResponseFingerprint(
-                statusClass, redirect, sha256(masked), markers, contentType);
+                statusClass, redirect, sha256(masked), markers, contentType, target);
+    }
+
+    // Removes the raw, URL-encoded and HTML-escaped forms of a sent value.
+    private static String stripEcho(String text, String value) {
+        String encoded = URLEncoder.encode(value, StandardCharsets.UTF_8);
+        String escaped =
+                value.replace("&", "&amp;")
+                        .replace("<", "&lt;")
+                        .replace(">", "&gt;")
+                        .replace("\"", "&quot;")
+                        .replace("'", "&#39;");
+        String out = text;
+        for (String form :
+                new String[] {
+                    value,
+                    encoded,
+                    encoded.replace("+", "%20"),
+                    escaped,
+                    value.replace("@", "&#64;"),
+                    value.replace("@", "%40")
+                }) {
+            out = out.replace(form, "<SENT>");
+        }
+        return out;
+    }
+
+    // Returns the redirect path and query with volatile parts masked.
+    private String redirectTarget(HttpMessage msg) {
+        String location = msg.getResponseHeader().getHeader("Location");
+        if (location == null || location.isEmpty()) {
+            return "";
+        }
+        String target = location.trim();
+        try {
+            URI base = URI.create(msg.getRequestHeader().getURI().toString());
+            URI resolved = base.resolve(target);
+            String path = normalisePath(resolved.getRawPath());
+            String query = resolved.getRawQuery() == null ? "" : "?" + resolved.getRawQuery();
+            String host = resolved.getHost();
+            boolean otherHost =
+                    host != null && base.getHost() != null && !host.equalsIgnoreCase(base.getHost());
+            target = (otherHost ? "//" + host.toLowerCase(Locale.ROOT) : "") + path + query;
+        } catch (RuntimeException e) {
+            // Keep the raw value when it is not a valid URI.
+        }
+        // Mask one segment at a time, so that a long path stays readable.
+        StringBuilder out = new StringBuilder();
+        for (String part : target.split("(?<=[/?&=])|(?=[/?&=])")) {
+            out.append(part.length() > 1 ? normaliseBody(part) : part);
+        }
+        return out.toString();
     }
 
     private static String mediaType(String contentType) {

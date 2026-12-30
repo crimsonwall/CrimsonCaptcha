@@ -37,6 +37,7 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.regex.Pattern;
 import java.util.Set;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
@@ -62,6 +63,12 @@ public final class SessionStateStore {
         public final List<CapturedToken> tokens = new ArrayList<>();
         public final Map<String, TestRunResult> results = new LinkedHashMap<>();
     }
+
+    private static final Pattern PASSWORD_NAME =
+            Pattern.compile("(?i)(pass(?:word|wd|phrase)?|pwd|secret)");
+
+    private static final Pattern CREDENTIAL_HEADER =
+            Pattern.compile("(?im)^(?:cookie|authorization|proxy-authorization|[^:\\r\\n]*api[-_]?key)\\s*:");
 
     public static String toJson(
             List<FormControlRecord> records,
@@ -103,11 +110,19 @@ public final class SessionStateStore {
             TokenStore tokenStore,
             Map<String, TestRunResult> results)
             throws IOException {
-        String json = toJson(records, tokenStore, results);
+        // The automatic state file must not hold cookies, authorization or passwords.
+        String json = withoutSecrets(toJson(records, tokenStore, results));
         if (file.getParent() != null) {
             Files.createDirectories(file.getParent());
         }
         Path tmp = file.resolveSibling(file.getFileName() + ".tmp");
+        // Only the owner can read the file.
+        Files.deleteIfExists(tmp);
+        Files.createFile(tmp);
+        tmp.toFile().setReadable(false, false);
+        tmp.toFile().setReadable(true, true);
+        tmp.toFile().setWritable(false, false);
+        tmp.toFile().setWritable(true, true);
         Files.writeString(tmp, json, StandardCharsets.UTF_8);
         try {
             Files.move(
@@ -117,6 +132,67 @@ public final class SessionStateStore {
                     StandardCopyOption.ATOMIC_MOVE);
         } catch (IOException e) {
             Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING);
+        }
+    }
+
+    private static String withoutSecrets(String json) {
+        JSONObject root = new JSONObject(json);
+        JSONArray records = root.getJSONArray("records");
+        for (int i = 0; i < records.length(); i++) {
+            JSONObject record = records.getJSONObject(i);
+            boolean removed = false;
+            JSONObject fields = record.optJSONObject("fields");
+            if (fields != null) {
+                for (String name : fields.keySet().toArray(new String[0])) {
+                    if (PASSWORD_NAME.matcher(name).find() && !fields.optString(name).isEmpty()) {
+                        fields.put(name, "");
+                        removed = true;
+                    }
+                }
+            }
+            JSONObject template = record.optJSONObject("requestTemplate");
+            if (template != null) {
+                String header = template.optString("header");
+                String body = template.optString("body");
+                if (removed
+                        || CREDENTIAL_HEADER.matcher(header).find()
+                        || PASSWORD_NAME.matcher(body).find()
+                        || PASSWORD_NAME.matcher(header).find()) {
+                    // A part of a request cannot be replayed. Drop all of it.
+                    record.remove("requestTemplate");
+                    removed = true;
+                }
+            }
+            if (removed) {
+                record.put("needsCapture", true);
+            }
+        }
+        JSONObject results = root.getJSONObject("results");
+        for (String key : results.keySet()) {
+            redactStrings(results.get(key));
+        }
+        return root.toString(2);
+    }
+
+    // Redacts every text value of a stored test result.
+    private static void redactStrings(Object node) {
+        if (node instanceof JSONObject) {
+            JSONObject object = (JSONObject) node;
+            for (String name : object.keySet().toArray(new String[0])) {
+                Object value = object.get(name);
+                if (value instanceof String) {
+                    object.put(
+                            name,
+                            EvidenceExporter.redactText(
+                                    EvidenceExporter.redactHeaders((String) value), List.of()));
+                } else {
+                    redactStrings(value);
+                }
+            }
+        } else if (node instanceof JSONArray) {
+            for (Object value : (JSONArray) node) {
+                redactStrings(value);
+            }
         }
     }
 
@@ -212,6 +288,7 @@ public final class SessionStateStore {
         o.put("tokenCookie", r.getTokenCookie() == null ? "" : r.getTokenCookie());
         o.put("evidence", r.getEvidence());
         o.put("reportOnly", r.isReportOnly());
+        o.put("needsCapture", r.isNeedsCapture());
         o.put("sourceHistoryId", r.getSourceHistoryId());
         o.put("sourcePageUrl", r.getSourcePageUrl() == null ? "" : r.getSourcePageUrl());
         o.put("bodyType", r.getBodyType().name());
@@ -254,6 +331,7 @@ public final class SessionStateStore {
             f.put("bodyHash", fp.getBodyHash());
             f.put("challengeMarkers", fp.hasChallengeMarkers());
             f.put("contentType", fp.getContentType());
+            f.put("redirectTarget", fp.getRedirectTarget());
             o.put("happyFingerprint", f);
         }
         HttpMessage template = r.getRequestTemplate();
@@ -364,7 +442,8 @@ public final class SessionStateStore {
                             redirect,
                             f.optString("bodyHash", ""),
                             f.optBoolean("challengeMarkers", false),
-                            f.optString("contentType", "")));
+                            f.optString("contentType", ""),
+                            f.optString("redirectTarget", "")));
         }
         JSONArray hist = o.optJSONArray("baselineHistory");
         if (hist != null) {
@@ -415,6 +494,7 @@ public final class SessionStateStore {
                 LOGGER.debug("Could not restore request template for {}", r.getKey(), e);
             }
         }
+        r.setNeedsCapture(o.optBoolean("needsCapture", false));
         return r;
     }
 

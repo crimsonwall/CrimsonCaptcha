@@ -72,6 +72,11 @@ public final class RunPolicy {
                 allowedHosts);
     }
 
+    /** Copy that requires scope when this policy or the caller requires it. */
+    public RunPolicy orRequireScope(boolean require) {
+        return withRequireScope(requireScope || require);
+    }
+
     public RunPolicy withDryRun(boolean dryRun) {
         return new RunPolicy(
                 maxRequestsPerRun,

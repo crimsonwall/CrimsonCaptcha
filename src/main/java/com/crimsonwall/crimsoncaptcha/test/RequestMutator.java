@@ -528,17 +528,15 @@ public final class RequestMutator {
         if (uri == null) {
             return "";
         }
-        try {
-            return uri.getQuery();
-        } catch (org.apache.commons.httpclient.URIException e) {
-            return "";
-        }
+        // Read the escaped form, so that each value is decoded one time only.
+        String query = uri.getEscapedQuery();
+        return query == null ? "" : query;
     }
 
     private static void setQuery(HttpMessage msg, String query) {
         try {
             URI uri = (URI) msg.getRequestHeader().getURI().clone();
-            uri.setQuery(query);
+            uri.setEscapedQuery(query);
             msg.getRequestHeader().setURI(uri);
         } catch (Exception e) {
             // URI clone/encoding failure — leave request unchanged.
@@ -645,10 +643,11 @@ public final class RequestMutator {
         }
     }
 
-    private static String decode(String s) {
+    static String decode(String s) {
         try {
             return URLDecoder.decode(s, StandardCharsets.UTF_8.name());
-        } catch (UnsupportedEncodingException e) {
+        } catch (UnsupportedEncodingException | IllegalArgumentException e) {
+            // A value such as "100%" is not valid encoding. Keep it as it is.
             return s;
         }
     }

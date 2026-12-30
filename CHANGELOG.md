@@ -7,6 +7,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- The CSRF refresh request no longer sends cookies or Authorization to another scheme, host or
+  port. Mode and scope checks apply to the refresh URL.
+- The response fingerprint includes the redirect target. A redirect back to the form is
+  inconclusive. Capture happy baselines again for forms that redirect.
+- A response that only differs from the happy baseline is inconclusive, not "blocked".
+- Challenge and failure words count only in visible text. A manual baseline is never discarded.
+- The active scan rule does not follow redirects, obeys Stop and attaches the probe message.
+- GET parameters are no longer encoded two times.
+- Page-level scripts no longer change a real form record.
+- Edge cookies alone no longer create records. The catalogue has a size limit.
+- The panel obeys "only test in-scope controls".
+- Incomplete and dry runs keep earlier findings and results.
+- An echoed identity no longer raises a branch gap.
+- Evidence export masks passwords and other form secrets.
+- The image CAPTCHA patterns can no longer hang the passive scanner.
+- A proxied submission updates the template only after success, and keeps a manual baseline.
+- Session state is saved for the correct session and is not reloaded after a session save.
+- The automatic state file omits cookies, Authorization and passwords. Submit such a form again
+  after a restart before you test it.
+- Scanned text is not rendered as HTML in the tables.
+- Fewer false honeypot and `cap.js` detections. Query-only form actions resolve correctly.
+- Test-key alerts are raised one time for each host and key. Cross-context tests use only tokens
+  from the same host. Catalogue reload reaches the testing service.
+
 ### Added (P1 progress — JSON token patterns, host filter)
 - Vendor `responseJsonTokenPatterns` for API/SPA JSON token field names, wired into token-field
   matching and ad-hoc JSON request detection; schema tests added.

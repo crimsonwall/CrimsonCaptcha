@@ -161,6 +161,10 @@ jobs:
       dryRun: false
 ```
 
+A plan that uses only spider jobs has no proxy baseline, so the default
+`requireHappyBaseline: true` tests nothing. The job is also absent when the automation add-on jar
+is not available at build time.
+
 The job exposes `crimsonCaptchaData` job result data and supports Automation Framework alert
 tests (e.g. `type: alert`, `scanRuleId: 60310`) so CI plans can gate on CrimsonCaptcha findings.
 

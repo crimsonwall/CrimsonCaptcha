@@ -142,7 +142,7 @@ public final class TestingService {
     }
 
     private final CaptchaConfig config;
-    private final DetectionCatalog catalog;
+    private volatile DetectionCatalog catalog;
     private final TokenStore tokenStore;
     private final CaptchaTestEngine.RequestSender sender;
     private final FindingSink findingSink;
@@ -214,12 +214,12 @@ public final class TestingService {
                             String skipReason = blockReason(record, effective);
                             TestRunResult result;
                             if (skipReason != null) {
-                                result = skippedResult(record, skipReason);
+                                result = skippedResult(record, skipReason, effective.isDryRun());
                                 completed++;
-                                results.put(record.getKey(), result);
+                                store(record, result);
                                 observer.onRecordFinished(record, result);
                             } else {
-                                result = executeRecord(record, tests, budget, observer);
+                                result = executeRecord(record, tests, budget, observer, effective);
                                 for (FindingType finding : result.getFindings()) {
                                     raise(finding, record, findingOutcome(result, finding));
                                     totalFindings++;
@@ -233,10 +233,8 @@ public final class TestingService {
                                 }
                                 java.util.Set<String> before =
                                         new java.util.HashSet<>(record.getPreviousFindings());
-                                java.util.Set<String> after = new java.util.HashSet<>();
-                                for (FindingType f : result.getFindings()) {
-                                    after.add(f.name());
-                                }
+                                java.util.Set<String> after =
+                                        new java.util.HashSet<>(record.getFindings());
                                 for (String f : after) {
                                     if (!before.contains(f)) {
                                         newFindings++;
@@ -249,7 +247,11 @@ public final class TestingService {
                                 }
                                 completed++;
                                 requests += result.getRequestsSent();
-                                results.put(record.getKey(), result);
+                                if (result.getRequestsSent() > 0) {
+                                    results.put(record.getKey(), result);
+                                } else {
+                                    store(record, result);
+                                }
                                 observer.onRecordFinished(record, result);
                             }
                         }
@@ -280,6 +282,11 @@ public final class TestingService {
         return true;
     }
 
+    /** Gives later runs a reloaded catalog. */
+    public void setCatalog(DetectionCatalog catalog) {
+        this.catalog = catalog;
+    }
+
     /** Runs one record synchronously (used by callers that manage their own scheduling/tests). */
     public TestRunResult runRecord(FormControlRecord record, EnumSet<TestType> selected) {
         RunPolicy policy = RunPolicy.fromConfig(config);
@@ -287,18 +294,24 @@ public final class TestingService {
         String blocked = blockReason(record, policy);
         TestRunResult result;
         if (blocked != null) {
-            result = skippedResult(record, blocked);
+            result = skippedResult(record, blocked, policy.isDryRun());
+            store(record, result);
         } else {
             result =
                     executeRecord(
                             record,
                             selected == null ? EnumSet.allOf(TestType.class) : selected,
                             budget,
-                            new BatchListener() {});
+                            new BatchListener() {},
+                            policy);
             for (FindingType finding : result.getFindings()) {
                 raise(finding, record, findingOutcome(result, finding));
             }
-            results.put(record.getKey(), result);
+            if (result.getRequestsSent() > 0) {
+                results.put(record.getKey(), result);
+            } else {
+                store(record, result);
+            }
         }
         return result;
     }
@@ -307,7 +320,8 @@ public final class TestingService {
             FormControlRecord record,
             EnumSet<TestType> selected,
             RunBudget budget,
-            BatchListener observer) {
+            BatchListener observer,
+            RunPolicy policy) {
         ResponseComparator comparator = new ResponseComparator(config.compiledStripPatterns());
         CaptchaTestEngine.OutcomeListener engineListener =
                 new CaptchaTestEngine.OutcomeListener() {
@@ -331,6 +345,11 @@ public final class TestingService {
                         () -> cancelRequested.get() || Thread.currentThread().isInterrupted(),
                         engineListener);
         engine.setRunBudget(budget);
+        engine.setUrlGate(
+                url ->
+                        policy.isRequireScope() && !inScope(url)
+                                ? "target is out of scope"
+                                : null);
         return engine.run(record, selected);
     }
 
@@ -373,7 +392,13 @@ public final class TestingService {
         }
     }
 
-    private static TestRunResult skippedResult(FormControlRecord record, String reason) {
+    // A skipped or dry run must not replace the evidence of an earlier run.
+    private void store(FormControlRecord record, TestRunResult result) {
+        results.putIfAbsent(record.getKey(), result);
+    }
+
+    private static TestRunResult skippedResult(
+            FormControlRecord record, String reason, boolean dryRun) {
         TestOutcome outcome =
                 TestOutcome.restore(
                         TestType.TOKEN_ABSENT,
@@ -388,8 +413,10 @@ public final class TestingService {
                         "",
                         "");
         TestRunResult result = TestRunResult.restore(record.getKey(), List.of(outcome), 0, false);
-        record.setLastTested(System.currentTimeMillis());
-        record.setLastTestSummary(result.summary());
+        if (!dryRun) {
+            record.setLastTested(System.currentTimeMillis());
+            record.setLastTestSummary(result.summary());
+        }
         return result;
     }
 

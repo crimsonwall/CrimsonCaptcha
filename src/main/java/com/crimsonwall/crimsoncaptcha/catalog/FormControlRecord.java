@@ -71,6 +71,9 @@ public final class FormControlRecord {
     /** Clone of the last genuine request observed for this action (request side only). */
     private volatile HttpMessage requestTemplate;
 
+    /** True when saved state left out the credentials of the request. */
+    private volatile boolean needsCapture;
+
     /** Fingerprint of the last genuine (happy-path) response, set when a token was captured. */
     private volatile ResponseFingerprint happyFingerprint;
 
@@ -273,7 +276,18 @@ public final class FormControlRecord {
         return requestTemplate;
     }
 
+    public boolean isNeedsCapture() {
+        return needsCapture;
+    }
+
+    public void setNeedsCapture(boolean needsCapture) {
+        this.needsCapture = needsCapture;
+    }
+
     public void setRequestTemplate(HttpMessage requestTemplate) {
+        if (requestTemplate != null) {
+            needsCapture = false;
+        }
         this.requestTemplate = requestTemplate;
     }
 

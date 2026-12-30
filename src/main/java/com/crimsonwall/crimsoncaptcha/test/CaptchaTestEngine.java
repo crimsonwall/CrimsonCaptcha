@@ -38,6 +38,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.function.BooleanSupplier;
+import java.util.function.Function;
 import java.util.regex.Pattern;
 import org.apache.commons.httpclient.URI;
 import org.json.JSONObject;
@@ -124,6 +125,27 @@ public final class CaptchaTestEngine {
 
     private String currentHost = "";
 
+    /** Extra check for a URL other than the action URL. Returns a block reason or null. */
+    private Function<String, String> urlGate = url -> null;
+
+    /** Response of the absent-token probe. The branch test compares against it. */
+    private HttpMessage absentResponse;
+
+    /** Path of the page that holds the form. */
+    private String currentFormPath = "";
+
+    /** Warning that applies to every probe of this run. */
+    private String runWarning = "";
+
+    /** True when a refreshed one-time field can also cause a rejection. */
+    private boolean oneTimeFieldPresent;
+
+    /** True while a probe replays a used single-use token. A rejection then proves nothing. */
+    private boolean replaysUsedToken;
+
+    /** True when the happy baseline is a manual one that looks like an error. */
+    private boolean suspectBaseline;
+
     public CaptchaTestEngine(
             CaptchaConfig config,
             DetectionCatalog catalog,
@@ -165,6 +187,11 @@ public final class CaptchaTestEngine {
         this.budget = budget;
     }
 
+    /** Sets the run-policy check for URLs that the engine fetches besides the action URL. */
+    public void setUrlGate(Function<String, String> gate) {
+        this.urlGate = gate == null ? url -> null : gate;
+    }
+
     /**
      * Runs the selected probes against one catalogued form.
      *
@@ -174,6 +201,12 @@ public final class CaptchaTestEngine {
     public TestRunResult run(FormControlRecord record, EnumSet<TestType> selected) {
         TestRunResult result = new TestRunResult(record.getKey());
         runThrottled = false;
+        absentResponse = null;
+        runWarning = "";
+        oneTimeFieldPresent = false;
+        replaysUsedToken = false;
+        suspectBaseline = false;
+        currentFormPath = pathOf(record.getSourcePageUrl());
         currentActionUrl = record.getActionUrl();
         currentHost = ControlStore.hostOf(record.getActionUrl());
         if (currentHost == null) {
@@ -201,6 +234,15 @@ public final class CaptchaTestEngine {
             return result;
         }
 
+        if (record.isNeedsCapture()) {
+            skip(
+                    result,
+                    TestType.TOKEN_ABSENT,
+                    "credentials were not saved; submit the form again through ZAP");
+            finish(record, result);
+            return result;
+        }
+
         HttpMessage template = templateFor(record);
         if (template == null) {
             skip(result, TestType.TOKEN_ABSENT, "no usable request template");
@@ -211,11 +253,17 @@ public final class CaptchaTestEngine {
         ResponseFingerprint happy = record.getHappyFingerprint();
         // Ignore a degenerate baseline (challenge/error page captured by mistake) so it can never
         // turn a blocked response into a confirmed High finding.
+        // A manual baseline is the choice of the tester. Keep it and show a warning.
         if (happy != null
                 && (happy.hasChallengeMarkers()
                         || happy.getStatusClass() < 2
                         || happy.getStatusClass() > 3)) {
-            happy = null;
+            if (record.getBaselineSource() == FormControlRecord.BaselineSource.MANUAL) {
+                runWarning = "Warning: the manual happy baseline looks like a challenge or error page.";
+                suspectBaseline = happy.getStatusClass() < 2 || happy.getStatusClass() > 3;
+            } else {
+                happy = null;
+            }
         }
         String tokenField = record.getTokenField();
         String tokenHeader = record.getTokenHeader();
@@ -236,7 +284,11 @@ public final class CaptchaTestEngine {
                         absentProbe(
                                 result, template, record, tokenField, tokenHeader, tokenCookie, happy);
                 if (absent != null && !absent.rateLimited) {
-                    blocked = absent.fingerprint;
+                    // A response that only differs is not proof of a block.
+                    blocked =
+                            absent.outcome.getVerdict() == Verdict.MATCHES_BLOCKED
+                                    ? absent.fingerprint
+                                    : null;
                     if (absent.outcome.getFinding() == FindingType.CLIENT_ONLY_ENFORCEMENT) {
                         // The control is not enforced at all; further token tests add nothing.
                         finish(record, result);
@@ -297,8 +349,10 @@ public final class CaptchaTestEngine {
         if (tokenCarrier
                 && selected.contains(TestType.TOKEN_FAMILY_CORRUPT)
                 && config.isTestFamilyCorrupt()) {
+            replaysUsedToken = tokenCarrier && !isMultiUseVendorToken(record);
             familyCorruptionProbe(
                     result, template, record, tokenField, tokenHeader, tokenCookie, happy, blocked);
+            replaysUsedToken = false;
         }
 
         // --- Branch completeness: does an absent-token branch differ by input class? ---
@@ -313,12 +367,16 @@ public final class CaptchaTestEngine {
 
         // --- Honeypot correctness: filling the honeypot must block the submission. ---
         if (selected.contains(TestType.HONEYPOT_FILLED) && config.isTestHoneypot()) {
+            replaysUsedToken = tokenCarrier && !isMultiUseVendorToken(record);
             honeypotProbe(result, template, record, tokenField, tokenHeader, tokenCookie, happy, blocked);
+            replaysUsedToken = false;
         }
 
         // --- Time-trap correctness: an expired/zeroed trap must block the submission. ---
         if (selected.contains(TestType.TIME_TRAP) && config.isTestHoneypot()) {
+            replaysUsedToken = tokenCarrier && !isMultiUseVendorToken(record);
             timeTrapProbe(result, template, record, tokenField, tokenHeader, tokenCookie, happy, blocked);
+            replaysUsedToken = false;
         }
 
         finish(record, result);
@@ -326,6 +384,12 @@ public final class CaptchaTestEngine {
     }
 
     private void finish(FormControlRecord record, TestRunResult result) {
+        // Keep an earlier finding when this run did not test it again with a clear answer.
+        for (String earlier : record.getFindings()) {
+            if (!isResolved(earlier, result)) {
+                result.retain(earlier);
+            }
+        }
         record.setPreviousLastTestSummary(record.getLastTestSummary());
         record.setPreviousFindings(record.getFindings());
         record.setLastTested(System.currentTimeMillis());
@@ -334,7 +398,62 @@ public final class CaptchaTestEngine {
         for (FindingType f : result.getFindings()) {
             names.add(f.name());
         }
+        names.addAll(result.getRetainedFindings());
         record.setFindings(names);
+    }
+
+    // True when the run gave a clear answer for every test that can raise the finding.
+    private boolean isResolved(String name, TestRunResult result) {
+        FindingType type;
+        try {
+            type = FindingType.valueOf(name);
+        } catch (IllegalArgumentException e) {
+            return false;
+        }
+        switch (type) {
+            case CLIENT_ONLY_ENFORCEMENT:
+                return conclusive(result, TestType.TOKEN_ABSENT);
+            case VERIFICATION_GAP:
+                return conclusive(result, TestType.TOKEN_GARBAGE)
+                        && (!config.isTestEmpty() || conclusive(result, TestType.TOKEN_EMPTY));
+            case TOKEN_REUSE_ACCEPTED:
+                return conclusive(result, TestType.TOKEN_REPLAY)
+                        || conclusive(result, TestType.TOKEN_DOUBLE_USE);
+            case CONTEXT_BINDING_GAP:
+                return conclusive(result, TestType.TOKEN_CROSS_CONTEXT);
+            case STALE_TOKEN_ACCEPTED:
+                return conclusive(result, TestType.TOKEN_STALE);
+            case BRANCH_GAP:
+                return conclusive(result, TestType.BRANCH_RANDOM);
+            case DECORATIVE_HONEYPOT:
+                return conclusive(result, TestType.HONEYPOT_FILLED);
+            case VERB_GUARD_GAP:
+                return conclusive(result, TestType.VERB_ALTERNATE);
+            case TOKEN_FAMILY_GAP:
+                return conclusive(result, TestType.TOKEN_FAMILY_CORRUPT);
+            case CROSS_SESSION_TOKEN_ACCEPTED:
+                return conclusive(result, TestType.TOKEN_CROSS_SESSION);
+            case DECORATIVE_TIME_TRAP:
+                return conclusive(result, TestType.TIME_TRAP);
+            default:
+                return false;
+        }
+    }
+
+    private static boolean conclusive(TestRunResult result, TestType type) {
+        for (TestOutcome o : result.getOutcomes()) {
+            if (o.getTestType() != type || o.isSkipped() || o.getVerdict() == null) {
+                continue;
+            }
+            if (o.getVerdict() == Verdict.MATCHES_HAPPY
+                    || o.getVerdict() == Verdict.MATCHES_BLOCKED
+                    // The two branch probes are compared with each other, not with a baseline.
+                    || (type == TestType.BRANCH_RANDOM
+                            && o.getVerdict() != Verdict.INCONCLUSIVE)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**
@@ -362,10 +481,20 @@ public final class CaptchaTestEngine {
         if (runThrottled || ModeGuard.blockReason(currentActionUrl) != null) {
             return;
         }
+        oneTimeFieldPresent = true;
         String refreshUrl =
                 record.getSourcePageUrl() != null && !record.getSourcePageUrl().isEmpty()
                         ? record.getSourcePageUrl()
                         : record.getActionUrl();
+        // The fetch carries the cookies and Authorization of the submission.
+        // Never send them to another scheme, host or port.
+        if (!sameOrigin(refreshUrl, record.getActionUrl())
+                || !sameOrigin(refreshUrl, template.getRequestHeader().getURI().toString())) {
+            return;
+        }
+        if (ModeGuard.blockReason(refreshUrl) != null || urlGate.apply(refreshUrl) != null) {
+            return;
+        }
         HttpMessage fetch;
         try {
             fetch = template.cloneAll();
@@ -421,6 +550,53 @@ public final class CaptchaTestEngine {
         }
     }
 
+    static boolean sameOrigin(String first, String second) {
+        try {
+            java.net.URL a = java.net.URI.create(first).toURL();
+            java.net.URL b = java.net.URI.create(second).toURL();
+            int portA = a.getPort() < 0 ? a.getDefaultPort() : a.getPort();
+            int portB = b.getPort() < 0 ? b.getDefaultPort() : b.getPort();
+            return !a.getHost().isEmpty()
+                    && a.getProtocol().equalsIgnoreCase(b.getProtocol())
+                    && a.getHost().equalsIgnoreCase(b.getHost())
+                    && portA == portB;
+        } catch (Exception e) {
+            // An address that cannot be read is not the same origin.
+            return false;
+        }
+    }
+
+    private static String pathOf(String url) {
+        if (url == null || url.isEmpty()) {
+            return "";
+        }
+        try {
+            String path = java.net.URI.create(url).getRawPath();
+            if (path == null || path.isEmpty()) {
+                return "/";
+            }
+            return path.length() > 1 && path.endsWith("/")
+                    ? path.substring(0, path.length() - 1)
+                    : path;
+        } catch (IllegalArgumentException e) {
+            return "";
+        }
+    }
+
+    // A redirect back to the form looks the same after success and after failure.
+    private boolean isRedirectBackToForm(ResponseFingerprint fp) {
+        if (fp.getStatusClass() != 3) {
+            return false;
+        }
+        if (fp.getRedirect() == ResponseFingerprint.RedirectClass.SAME_PATH) {
+            return true;
+        }
+        String target = fp.getRedirectTarget();
+        int query = target.indexOf('?');
+        String path = query < 0 ? target : target.substring(0, query);
+        return !currentFormPath.isEmpty() && path.equalsIgnoreCase(currentFormPath);
+    }
+
     /** Honours the configured inter-probe delay so runs stay quiet against rate limiters. */
     private void pace() {
         long paceMs = config.getPaceMillis();
@@ -458,7 +634,9 @@ public final class CaptchaTestEngine {
             HttpMessage msg = new HttpMessage(header);
             msg.getRequestHeader().setHeader("User-Agent", "CrimsonCaptcha/0.1 (ZAP add-on)");
             if ("GET".equalsIgnoreCase(record.getMethod())) {
-                msg.getRequestHeader().getURI().setQuery(RequestMutator.encode(record.getFields()));
+                msg.getRequestHeader()
+                        .getURI()
+                        .setEscapedQuery(RequestMutator.encode(record.getFields()));
             } else if (record.getBodyType() == FormControlRecord.BodyType.JSON) {
                 JSONObject json = new JSONObject();
                 record.getFields().forEach(json::put);
@@ -953,8 +1131,8 @@ public final class CaptchaTestEngine {
         // The absent-token baseline already sent the known identity value with no token; reuse its
         // fingerprint instead of spending a duplicate request. Only send a known probe when no
         // baseline fingerprint exists.
-        ResponseFingerprint knownFp = blocked;
-        if (knownFp == null) {
+        HttpMessage knownResponse = absentResponse;
+        if (knownResponse == null) {
             HttpMessage known = clone(template);
             if (known == null) {
                 skip(result, TestType.BRANCH_KNOWN, "clone failed");
@@ -974,7 +1152,7 @@ public final class CaptchaTestEngine {
             if (knownResult == null || knownResult.rateLimited) {
                 return;
             }
-            knownFp = knownResult.fingerprint;
+            knownResponse = known;
         }
 
         HttpMessage random = clone(template);
@@ -993,9 +1171,18 @@ public final class CaptchaTestEngine {
                 send(result, TestType.BRANCH_RANDOM,
                         "absent token, unknown identity '" + randomIdentity + "'",
                         random, happy, blocked, null, false);
-        if (randomResult != null
-                && !randomResult.rateLimited
-                && comparator.diverges(knownFp, randomResult.fingerprint)) {
+        if (randomResult == null || randomResult.rateLimited) {
+            return;
+        }
+        // Remove the sent identity first. A page that only echoes it is not a gap.
+        ResponseFingerprint knownFp = comparator.fingerprint(knownResponse, knownValue);
+        ResponseFingerprint randomFp = comparator.fingerprint(random, randomIdentity);
+        boolean bothMarked =
+                BaselineHeuristics.looksRejected(knownResponse, knownFp)
+                        && BaselineHeuristics.looksRejected(random, randomFp);
+        boolean sameMarkedPage = bothMarked && (knownFp.hasChallengeMarkers()
+                && randomFp.hasChallengeMarkers());
+        if (!sameMarkedPage && comparator.diverges(knownFp, randomFp)) {
             // The unguarded branch responds differently by input class: enumeration-adjacent gap.
             TestOutcome replacement =
                     randomResult.outcome.withFinding(
@@ -1003,6 +1190,7 @@ public final class CaptchaTestEngine {
                             "Responses diverge between known and unknown identity while the "
                                     + "challenge token is absent.");
             replaceOutcome(result, randomResult.outcome, replacement);
+            result.putProbe(FindingType.BRANCH_GAP, random);
         }
     }
 
@@ -1055,7 +1243,22 @@ public final class CaptchaTestEngine {
         }
         try {
             URI uri = (URI) probe.getRequestHeader().getURI().clone();
-            uri.setQuery(RequestMutator.encode(params));
+            // Keep the parameters that the action URL already has, such as ?action=login.
+            StringBuilder query = new StringBuilder();
+            String existing = uri.getEscapedQuery();
+            if (existing != null) {
+                for (String pair : existing.split("&")) {
+                    int eq = pair.indexOf('=');
+                    String name = RequestMutator.decode(eq < 0 ? pair : pair.substring(0, eq));
+                    if (!pair.isEmpty()
+                            && !params.containsKey(name)
+                            && !name.equals(tokenField)) {
+                        query.append(pair).append('&');
+                    }
+                }
+            }
+            query.append(RequestMutator.encode(params));
+            uri.setEscapedQuery(query.toString());
             probe.getRequestHeader().setURI(uri);
             probe.getRequestHeader().setMethod("GET");
             probe.getRequestBody().setBody("");
@@ -1301,6 +1504,9 @@ public final class CaptchaTestEngine {
         }
         lastSendNanos = System.nanoTime();
         result.incrementRequests();
+        if (absentBaseline) {
+            absentResponse = probe;
+        }
 
         ResponseFingerprint fp = comparator.fingerprint(probe);
         boolean rateLimited = isRateLimited(probe);
@@ -1323,20 +1529,41 @@ public final class CaptchaTestEngine {
             verdict = Verdict.INCONCLUSIVE;
         } else if (absentBaseline) {
             // This response defines the blocked baseline.
-            if (happy != null) {
-                verdict = fp.equals(happy) ? Verdict.MATCHES_HAPPY : Verdict.MATCHES_BLOCKED;
+            if (happy != null && fp.equals(happy)) {
+                verdict = Verdict.MATCHES_HAPPY;
+            } else if (BaselineHeuristics.looksRejected(probe, fp)) {
+                verdict = Verdict.MATCHES_BLOCKED;
+            } else if (happy != null) {
+                verdict = Verdict.DISTINCT;
             } else {
                 verdict =
-                        !fp.hasChallengeMarkers() && fp.getStatusClass() == 2
+                        fp.getStatusClass() == 2
                                 ? Verdict.POSSIBLE_BYPASS
-                                : Verdict.MATCHES_BLOCKED;
+                                : Verdict.INCONCLUSIVE;
             }
         } else {
             verdict = comparator.classify(fp, happy, blocked);
+            if (verdict == Verdict.DISTINCT && BaselineHeuristics.looksRejected(probe, fp)) {
+                // A different rejection page is still a rejection.
+                verdict = Verdict.MATCHES_BLOCKED;
+            }
         }
 
         FindingType finding = null;
         String note = "";
+        String unclear = null;
+        if (verdict == Verdict.MATCHES_HAPPY) {
+            if (isRedirectBackToForm(fp)) {
+                unclear = "Redirect back to the form; success and failure look the same.";
+            } else if (suspectBaseline) {
+                unclear = "The manual happy baseline is an error response; verdict withheld.";
+            }
+        } else if (verdict == Verdict.MATCHES_BLOCKED && replaysUsedToken) {
+            unclear = "The probe replayed a used single-use token, which can cause the rejection.";
+        }
+        if (unclear != null) {
+            verdict = Verdict.INCONCLUSIVE;
+        }
         if (rateLimited) {
             boolean wafChallenge = isWafChallenge(probe);
             String retryAfter =
@@ -1358,12 +1585,21 @@ public final class CaptchaTestEngine {
                     "Possible session/auth loss (HTTP "
                             + statusCodeOf(probe)
                             + " redirect to an authentication page); verdict withheld.";
+        } else if (unclear != null) {
+            note = unclear;
         } else if (verdict == Verdict.MATCHES_HAPPY) {
             finding = onMatch;
         } else if (verdict == Verdict.POSSIBLE_BYPASS) {
             // Without a happy baseline this is only a possibility, never a confirmed High finding.
             finding = null;
             note = NO_BASELINE_NOTE;
+        } else if (verdict == Verdict.DISTINCT) {
+            note = "Inconclusive: the response differs from both baselines. Review it.";
+        } else if (verdict == Verdict.MATCHES_BLOCKED && oneTimeFieldPresent) {
+            note = "The form has a one-time field. A used value can also cause this rejection.";
+        }
+        if (!runWarning.isEmpty()) {
+            note = note.isEmpty() ? runWarning : runWarning + " " + note;
         }
 
         TestOutcome outcome =
@@ -1384,6 +1620,9 @@ public final class CaptchaTestEngine {
                                 ? ""
                                 : probe.getResponseHeader().toString());
         addOutcome(result, outcome);
+        if (finding != null) {
+            result.putProbe(finding, probe);
+        }
         return new ProbeResult(fp, outcome, rateLimited);
     }
 

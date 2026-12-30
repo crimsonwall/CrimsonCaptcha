@@ -47,6 +47,8 @@ import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.Timer;
 import java.util.TimerTask;
 import javax.swing.ImageIcon;
@@ -110,15 +112,25 @@ public final class ExtensionCrimsonCaptcha extends ExtensionAdaptor implements H
         final int historyId;
         final long timestamp = System.currentTimeMillis();
 
+        final LinkedHashMap<String, String> fields;
+        final FormControlRecord.BodyType bodyType;
+        final HttpMessage template;
+
         PendingCapture(
                 String key,
                 String tokenValue,
                 LinkedHashMap<String, String> familyValues,
-                int historyId) {
+                int historyId,
+                LinkedHashMap<String, String> fields,
+                FormControlRecord.BodyType bodyType,
+                HttpMessage template) {
             this.key = key;
             this.tokenValue = tokenValue;
             this.familyValues = familyValues;
             this.historyId = historyId;
+            this.fields = fields;
+            this.bodyType = bodyType;
+            this.template = template;
         }
     }
 
@@ -128,6 +140,16 @@ public final class ExtensionCrimsonCaptcha extends ExtensionAdaptor implements H
     private final Timer stateSaveTimer = new Timer("CrimsonCaptcha-StateSaver", true);
     private volatile TimerTask pendingSaveTask;
     private volatile boolean loadingState;
+
+    /** The session that owns the state in memory. */
+    private volatile long activeSessionId = -1;
+
+    /** Test-key alerts already raised. The passive rule is copied for each message. */
+    private final Set<String> raisedTestKeys = ConcurrentHashMap.newKeySet();
+
+    public Set<String> getRaisedTestKeys() {
+        return raisedTestKeys;
+    }
 
     public ExtensionCrimsonCaptcha() {
         super(NAME);
@@ -162,6 +184,13 @@ public final class ExtensionCrimsonCaptcha extends ExtensionAdaptor implements H
                 new SessionChangedListener() {
                     @Override
                     public void sessionChanged(Session session) {
+                        long newId = session == null ? -1 : session.getSessionId();
+                        if (newId >= 0 && newId == activeSessionId) {
+                            // ZAP also calls this after a session save. Keep the state.
+                            saveSessionStateSoon();
+                            return;
+                        }
+                        cancelPendingSave();
                         // New session — drop the per-session catalog, tokens and dedup state,
                         // then restore anything persisted for the new session.
                         loadingState = true;
@@ -169,7 +198,9 @@ public final class ExtensionCrimsonCaptcha extends ExtensionAdaptor implements H
                             pendingResponses.clear();
                             getTokenStore().archiveCurrentSession();
                             getAlertHelper().clearDedup();
+                            raisedTestKeys.clear();
                             getControlStore().clear();
+                            activeSessionId = newId;
                         } finally {
                             loadingState = false;
                         }
@@ -181,14 +212,14 @@ public final class ExtensionCrimsonCaptcha extends ExtensionAdaptor implements H
                         if (p != null) {
                             p.sessionReset();
                         }
-                        loadSessionState(session == null ? -1 : session.getSessionId());
+                        loadSessionState(newId);
                     }
 
                     @Override
                     public void sessionAboutToChange(Session session) {
-                        if (session != null) {
-                            saveSessionStateNow(session.getSessionId());
-                        }
+                        // ZAP usually passes null here, so use the remembered id.
+                        cancelPendingSave();
+                        saveSessionStateNow(activeSessionId);
                     }
 
                     @Override
@@ -209,6 +240,7 @@ public final class ExtensionCrimsonCaptcha extends ExtensionAdaptor implements H
             LOGGER.debug("No active session at hook time", e);
         }
         if (current != null) {
+            activeSessionId = current.getSessionId();
             loadSessionState(current.getSessionId());
         }
 
@@ -222,19 +254,26 @@ public final class ExtensionCrimsonCaptcha extends ExtensionAdaptor implements H
         if (loadingState) {
             return;
         }
-        long sessionId = currentSessionId();
+        long sessionId = activeSessionId;
         if (sessionId < 0) {
             return;
         }
         synchronized (this) {
+            // Do not restart a timer that waits. Steady traffic would then block every save.
             if (pendingSaveTask != null) {
-                pendingSaveTask.cancel();
+                return;
             }
             pendingSaveTask =
                     new TimerTask() {
                         @Override
                         public void run() {
-                            saveSessionStateNow(sessionId);
+                            synchronized (ExtensionCrimsonCaptcha.this) {
+                                pendingSaveTask = null;
+                            }
+                            // Skip the save when the session changed in the meantime.
+                            if (sessionId == activeSessionId) {
+                                saveSessionStateNow(sessionId);
+                            }
                         }
                     };
             try {
@@ -245,9 +284,16 @@ public final class ExtensionCrimsonCaptcha extends ExtensionAdaptor implements H
         }
     }
 
+    private synchronized void cancelPendingSave() {
+        if (pendingSaveTask != null) {
+            pendingSaveTask.cancel();
+            pendingSaveTask = null;
+        }
+    }
+
     /** Saves the current session state immediately (best effort). */
     public void saveSessionStateNow() {
-        long sessionId = currentSessionId();
+        long sessionId = activeSessionId;
         if (sessionId >= 0) {
             saveSessionStateNow(sessionId);
         }
@@ -308,17 +354,6 @@ public final class ExtensionCrimsonCaptcha extends ExtensionAdaptor implements H
         }
     }
 
-    private long currentSessionId() {
-        try {
-            if (Control.getSingleton() == null) {
-                return -1;
-            }
-            Session session = Model.getSingleton().getSession();
-            return session == null ? -1 : session.getSessionId();
-        } catch (RuntimeException e) {
-            return -1;
-        }
-    }
 
     private static Path sessionStateFile(long sessionId) {
         try {
@@ -351,7 +386,7 @@ public final class ExtensionCrimsonCaptcha extends ExtensionAdaptor implements H
             FormControlRecord record = getControlStore().findByMessage(msg);
             if (record == null) {
                 // Structured-API surfaces: catalogue endpoints whose request carries a token field.
-                record = adHocRecord(msg);
+                record = adHocRecordAutomatic(msg);
             }
             if (record == null) {
                 return;
@@ -377,23 +412,11 @@ public final class ExtensionCrimsonCaptcha extends ExtensionAdaptor implements H
             }
             int historyId =
                     msg.getHistoryRef() == null ? 0 : msg.getHistoryRef().getHistoryId();
-            // Keep fields and a request template from genuine submissions. Tokens and the happy
-            // baseline are only adopted once the response is confirmed successful.
+            // Fields, template, token and baseline are adopted only after a successful response.
             LinkedHashMap<String, String> fields = new LinkedHashMap<>();
             for (String name : RequestMutator.fieldNames(msg)) {
                 fields.put(name, RequestMutator.getFieldValue(msg, name));
             }
-            record.setFields(fields);
-            if (RequestMutator.isJsonBody(msg)) {
-                record.setBodyType(FormControlRecord.BodyType.JSON);
-            } else if (RequestMutator.isMultipartBody(msg)) {
-                record.setBodyType(FormControlRecord.BodyType.MULTIPART);
-            } else if (RequestMutator.isFormBody(msg)) {
-                record.setBodyType(FormControlRecord.BodyType.FORM);
-            } else {
-                record.setBodyType(FormControlRecord.BodyType.OTHER);
-            }
-            record.setRequestTemplate(msg.cloneAll());
             LinkedHashMap<String, String> familyValues = new LinkedHashMap<>();
             if (record.getTokenField() != null && hasToken) {
                 VendorDefinition vendor = getCatalog().byId(record.getVendorId()).orElse(null);
@@ -414,11 +437,30 @@ public final class ExtensionCrimsonCaptcha extends ExtensionAdaptor implements H
             pendingResponses.put(
                     msg,
                     new PendingCapture(
-                            record.getKey(), hasToken ? value : null, familyValues, historyId));
+                            record.getKey(),
+                            hasToken ? value : null,
+                            familyValues,
+                            historyId,
+                            fields,
+                            bodyTypeOf(msg),
+                            msg.cloneAll()));
             getControlStore().refresh();
         } catch (Exception e) {
             LOGGER.debug("Token capture failed", e);
         }
+    }
+
+    private static FormControlRecord.BodyType bodyTypeOf(HttpMessage msg) {
+        if (RequestMutator.isJsonBody(msg)) {
+            return FormControlRecord.BodyType.JSON;
+        }
+        if (RequestMutator.isMultipartBody(msg)) {
+            return FormControlRecord.BodyType.MULTIPART;
+        }
+        if (RequestMutator.isFormBody(msg)) {
+            return FormControlRecord.BodyType.FORM;
+        }
+        return FormControlRecord.BodyType.OTHER;
     }
 
     /** Reads the primary token value from whichever carrier the record uses. */
@@ -515,11 +557,21 @@ public final class ExtensionCrimsonCaptcha extends ExtensionAdaptor implements H
                 return;
             }
             // A confirmed happy path: adopt the baseline and only now trust captured tokens.
-            record.recordBaseline(
-                    fp,
-                    FormControlRecord.BaselineSource.AUTO,
-                    System.currentTimeMillis(),
-                    pending.historyId);
+            // A manual baseline and its template are the choice of the tester. Keep them.
+            boolean manual =
+                    record.getBaselineSource() == FormControlRecord.BaselineSource.MANUAL;
+            if (!manual || record.getRequestTemplate() == null) {
+                record.setFields(pending.fields);
+                record.setBodyType(pending.bodyType);
+                record.setRequestTemplate(pending.template);
+            }
+            if (!manual) {
+                record.recordBaseline(
+                        fp,
+                        FormControlRecord.BaselineSource.AUTO,
+                        System.currentTimeMillis(),
+                        pending.historyId);
+            }
             if (pending.tokenValue != null) {
                 getTokenStore()
                         .capture(
@@ -541,6 +593,18 @@ public final class ExtensionCrimsonCaptcha extends ExtensionAdaptor implements H
      * @return the stored record, or {@code null} when the message has no recognised control
      */
     public FormControlRecord adHocRecord(HttpMessage msg) {
+        return adHocRecord(msg, false);
+    }
+
+    /**
+     * Record creation without a user action. Edge cookies are on every request, so a cookie alone,
+     * a report-only vendor or a multi-use vendor does not create a record.
+     */
+    public FormControlRecord adHocRecordAutomatic(HttpMessage msg) {
+        return adHocRecord(msg, true);
+    }
+
+    private FormControlRecord adHocRecord(HttpMessage msg, boolean automatic) {
         if (msg == null || msg.getRequestHeader() == null) {
             return null;
         }
@@ -568,7 +632,12 @@ public final class ExtensionCrimsonCaptcha extends ExtensionAdaptor implements H
             }
         }
         String tokenCookie = null;
-        if (owner == null) {
+        if (automatic
+                && owner != null
+                && (owner.vendor.isReportOnly() || owner.vendor.isMultiUseToken())) {
+            return null;
+        }
+        if (owner == null && !automatic) {
             for (String cookieName : RequestMutator.cookieNames(msg)) {
                 DetectionCatalog.VendorHit hit = getFingerprinter().tokenCookieOwner(cookieName);
                 if (hit != null) {
@@ -626,6 +695,8 @@ public final class ExtensionCrimsonCaptcha extends ExtensionAdaptor implements H
             fields.put(name, RequestMutator.getFieldValue(msg, name));
         }
         record.setFields(fields);
+        // The template keeps headers, cookies and the body layout for the probes.
+        record.setRequestTemplate(msg.cloneRequest());
         return getControlStore().upsert(record);
     }
 
@@ -737,6 +808,9 @@ public final class ExtensionCrimsonCaptcha extends ExtensionAdaptor implements H
     public synchronized void reloadDetectionCatalog() {
         catalog = DetectionCatalog.loadWithOverrides(getCaptchaConfig().userDetectionsFile());
         fingerprinter = new ControlFingerprinter(catalog);
+        if (testingService != null) {
+            testingService.setCatalog(catalog);
+        }
         for (String warning : catalog.getWarnings()) {
             LOGGER.warn("Detection catalog: {}", warning);
         }

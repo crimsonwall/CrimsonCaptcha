@@ -23,6 +23,7 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import org.parosproxy.paros.network.HttpMessage;
@@ -38,6 +39,9 @@ public final class ControlStore {
     public interface Listener {
         void catalogChanged();
     }
+
+    /** A hostile or very large site must not grow the catalogue without limit. */
+    static final int MAX_RECORDS = 5000;
 
     private final Map<String, FormControlRecord> records = new ConcurrentHashMap<>();
     private final List<Listener> listeners = new CopyOnWriteArrayList<>();
@@ -140,12 +144,23 @@ public final class ControlStore {
      * @return the stored record
      */
     public FormControlRecord upsert(FormControlRecord candidate) {
+        if (records.size() >= MAX_RECORDS && !records.containsKey(candidate.getKey())) {
+            return candidate;
+        }
         FormControlRecord stored =
                 records.compute(
                         candidate.getKey(),
                         (k, existing) -> {
                             if (existing == null) {
                                 return candidate;
+                            }
+                            if (candidate.isReportOnly() && !existing.isReportOnly()) {
+                                // A page-level script must not change a real form record.
+                                return existing;
+                            }
+                            if (!candidate.isReportOnly() && existing.isReportOnly()) {
+                                // The real form record replaces the page-level one.
+                                existing.setReportOnly(false);
                             }
                             mergeInto(existing, candidate);
                             return existing;
@@ -205,7 +220,14 @@ public final class ControlStore {
         if (source.getHappyFingerprint() != null) {
             target.setHappyFingerprint(source.getHappyFingerprint());
         }
-        if (source.getSourcePageUrl() != null && !source.getSourcePageUrl().isEmpty()) {
+        // Keep a form page on the action host. Another host cannot replace it.
+        boolean keepPage =
+                target.getSourcePageUrl() != null
+                        && Objects.equals(hostOf(target.getSourcePageUrl()), target.getHost())
+                        && !Objects.equals(hostOf(source.getSourcePageUrl()), target.getHost());
+        if (!keepPage
+                && source.getSourcePageUrl() != null
+                && !source.getSourcePageUrl().isEmpty()) {
             target.setSourcePageUrl(source.getSourcePageUrl());
         }
         target.touch();

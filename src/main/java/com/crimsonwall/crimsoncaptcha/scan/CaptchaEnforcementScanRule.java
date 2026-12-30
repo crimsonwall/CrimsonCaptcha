@@ -100,7 +100,7 @@ public class CaptchaEnforcementScanRule extends AbstractAppPlugin {
         }
         FormControlRecord record = ext.getControlStore().findByMessage(msg);
         if (record == null) {
-            record = ext.adHocRecord(msg);
+            record = ext.adHocRecordAutomatic(msg);
         }
         if (record == null || record.isReportOnly()) {
             return;
@@ -114,15 +114,16 @@ public class CaptchaEnforcementScanRule extends AbstractAppPlugin {
                         this::send,
                         new ResponseComparator(
                                 ext.getCaptchaConfig().compiledStripPatterns()),
-                        () -> Thread.currentThread().isInterrupted());
+                        () -> isStop() || Thread.currentThread().isInterrupted());
         TestRunResult result = engine.run(record, selectedByStrength());
         for (FindingType finding : result.getFindings()) {
             raiseFinding(finding, record, result);
         }
     }
 
-    private void send(HttpMessage msg) throws java.io.IOException {
-        sendAndReceive(msg);
+    void send(HttpMessage msg) throws java.io.IOException {
+        // The baseline does not follow redirects, so the probes must not follow them.
+        sendAndReceive(msg, false);
     }
 
     private EnumSet<TestType> selectedByStrength() {
@@ -146,8 +147,12 @@ public class CaptchaEnforcementScanRule extends AbstractAppPlugin {
 
     private void raiseFinding(FindingType type, FormControlRecord record, TestRunResult result) {
         String prefix = "crimsoncaptcha.finding." + type.keySuffix();
-        newAlert()
-                .setAlertRef(type.alertRef())
+        AlertBuilder alert = newAlert();
+        HttpMessage probe = result.getProbe(type);
+        if (probe != null) {
+            alert.setMessage(probe);
+        }
+        alert.setAlertRef(type.alertRef())
                 .setName(Constant.messages.getString(prefix + ".name"))
                 .setRisk(type.getDefaultRisk())
                 .setConfidence(type.getDefaultConfidence())

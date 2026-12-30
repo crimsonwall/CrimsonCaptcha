@@ -42,6 +42,7 @@ public final class ResponseFingerprint {
     private final String bodyHash;
     private final boolean challengeMarkers;
     private final String contentType;
+    private final String redirectTarget;
 
     public ResponseFingerprint(
             int statusClass, RedirectClass redirect, String bodyHash, boolean challengeMarkers) {
@@ -54,6 +55,17 @@ public final class ResponseFingerprint {
             String bodyHash,
             boolean challengeMarkers,
             String contentType) {
+        this(statusClass, redirect, bodyHash, challengeMarkers, contentType, "");
+    }
+
+    public ResponseFingerprint(
+            int statusClass,
+            RedirectClass redirect,
+            String bodyHash,
+            boolean challengeMarkers,
+            String contentType,
+            String redirectTarget) {
+        this.redirectTarget = redirectTarget == null ? "" : redirectTarget;
         this.statusClass = statusClass;
         this.redirect = redirect;
         this.bodyHash = bodyHash == null ? "" : bodyHash;
@@ -71,6 +83,11 @@ public final class ResponseFingerprint {
 
     public String getBodyHash() {
         return bodyHash;
+    }
+
+    /** Normalised redirect target (path and query). Empty when there is no redirect. */
+    public String getRedirectTarget() {
+        return redirectTarget;
     }
 
     public boolean hasChallengeMarkers() {
@@ -94,12 +111,13 @@ public final class ResponseFingerprint {
         return statusClass == that.statusClass
                 && redirect == that.redirect
                 && bodyHash.equals(that.bodyHash)
-                && contentType.equals(that.contentType);
+                && contentType.equals(that.contentType)
+                && redirectTarget.equals(that.redirectTarget);
     }
 
     @Override
     public int hashCode() {
-        return Objects.hash(statusClass, redirect, bodyHash, contentType);
+        return Objects.hash(statusClass, redirect, bodyHash, contentType, redirectTarget);
     }
 
     @Override

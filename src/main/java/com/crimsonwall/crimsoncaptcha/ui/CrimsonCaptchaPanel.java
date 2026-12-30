@@ -1389,14 +1389,17 @@ public final class CrimsonCaptchaPanel extends AbstractPanel {
                                             summary.getNewFindings(),
                                             summary.getResolvedFindings());
                                     extension.saveSessionStateSoon();
-                                    showSelectedRecordOutcomes();
+                                    // A dry run is not stored. Keep its planned lines.
+                                    if (!summary.isDryRun()) {
+                                        showSelectedRecordOutcomes();
+                                    }
                                 });
                     }
                 };
 
         RunPolicy policy =
                 RunPolicy.fromConfig(extension.getCaptchaConfig())
-                        .withRequireScope(requireScope)
+                        .orRequireScope(requireScope)
                         .withDryRun(dryRunBox.isSelected());
         boolean started =
                 service.startBatch(records, selectedTests, policy, listener);
@@ -1726,6 +1729,11 @@ public final class CrimsonCaptchaPanel extends AbstractPanel {
     private final class CatalogFindingsRenderer extends DefaultTableCellRenderer {
         private static final long serialVersionUID = 1L;
 
+        // Cell text comes from scanned pages. Swing must not read it as HTML.
+        {
+            putClientProperty("html.disable", Boolean.TRUE);
+        }
+
         @Override
         public Component getTableCellRendererComponent(
                 JTable table, Object value, boolean isSelected, boolean hasFocus, int row, int column) {
@@ -1763,6 +1771,11 @@ public final class CrimsonCaptchaPanel extends AbstractPanel {
 
     private final class OutcomeRenderer extends DefaultTableCellRenderer {
         private static final long serialVersionUID = 1L;
+
+        // Cell text comes from scanned pages. Swing must not read it as HTML.
+        {
+            putClientProperty("html.disable", Boolean.TRUE);
+        }
 
         @Override
         public Component getTableCellRendererComponent(

@@ -18,9 +18,15 @@
 package com.crimsonwall.crimsoncaptcha.test;
 
 import com.crimsonwall.crimsoncaptcha.alert.FindingType;
+import com.crimsonwall.crimsoncaptcha.test.ResponseComparator.Verdict;
+import java.util.EnumMap;
 import java.util.EnumSet;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
+import org.parosproxy.paros.network.HttpMessage;
 
 /** Result of a full test run against one catalogued form. */
 public final class TestRunResult {
@@ -31,6 +37,8 @@ public final class TestRunResult {
     private final EnumSet<FindingType> findings = EnumSet.noneOf(FindingType.class);
     private int requestsSent;
     private boolean volumeCapped;
+    private final Set<String> retained = new LinkedHashSet<>();
+    private final Map<FindingType, HttpMessage> probes = new EnumMap<>(FindingType.class);
 
     public TestRunResult(String formKey) {
         this.formKey = formKey;
@@ -119,8 +127,59 @@ public final class TestRunResult {
         this.volumeCapped = true;
     }
 
+    /** Earlier findings that this run did not confirm or clear. */
+    public Set<String> getRetainedFindings() {
+        return new LinkedHashSet<>(retained);
+    }
+
+    void retain(String finding) {
+        retained.add(finding);
+    }
+
+    /** The probe message that gave a finding, or {@code null}. It is not persisted. */
+    public HttpMessage getProbe(FindingType finding) {
+        return probes.get(finding);
+    }
+
+    void putProbe(FindingType finding, HttpMessage probe) {
+        probes.putIfAbsent(finding, probe);
+    }
+
+    // Counts probes that gave no clear answer.
+    private int unclearCount() {
+        int count = 0;
+        for (TestOutcome o : outcomes) {
+            if (o.isSkipped()) {
+                String reason = o.getSkipReason();
+                if (reason.startsWith("request failed")
+                        || reason.startsWith("cancelled")
+                        || reason.startsWith("run stopped")
+                        || reason.startsWith("run/host budget")) {
+                    count++;
+                }
+            } else if (o.getVerdict() == Verdict.INCONCLUSIVE
+                    || o.getVerdict() == Verdict.POSSIBLE_BYPASS
+                    || (o.getVerdict() == Verdict.DISTINCT
+                            && o.getTestType() != TestType.BRANCH_KNOWN
+                            && o.getTestType() != TestType.BRANCH_RANDOM)) {
+                count++;
+            }
+        }
+        return count;
+    }
+
     /** One-line summary for the catalog table. */
     public String summary() {
+        Set<String> kept = new LinkedHashSet<>(retained);
+        for (FindingType f : findings) {
+            kept.remove(f.name());
+        }
+        String suffix = kept.isEmpty() ? "" : " (earlier, not re-confirmed: "
+                + String.join(", ", kept) + ")";
+        return currentSummary() + suffix;
+    }
+
+    private String currentSummary() {
         if (!findings.isEmpty()) {
             StringBuilder sb = new StringBuilder(requestsSent + " req: ");
             boolean first = true;
@@ -143,6 +202,11 @@ public final class TestRunResult {
             }
             return "skipped" + (skipReason.isEmpty() ? "" : ": " + skipReason);
         }
-        return requestsSent + " req, no gap found" + (volumeCapped ? " (volume-capped)" : "");
+        int unclear = unclearCount();
+        String text =
+                unclear > 0
+                        ? requestsSent + " req, inconclusive (" + unclear + "), review"
+                        : requestsSent + " req, no gap found";
+        return text + (volumeCapped ? " (volume-capped)" : "");
     }
 }

@@ -31,7 +31,6 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
-import java.util.concurrent.ConcurrentHashMap;
 import net.htmlparser.jericho.Source;
 import org.parosproxy.paros.Constant;
 import org.parosproxy.paros.control.Control;
@@ -53,9 +52,6 @@ public class CrimsonCaptchaPassiveScanner extends PluginPassiveScanner {
     private static final int MAX_BODY = 2_000_000;
 
     private volatile ExtensionCrimsonCaptcha extension;
-
-    /** Test-key alerts already raised in this session (keyed by host|siteKey). */
-    private final Set<String> raisedTestKeys = ConcurrentHashMap.newKeySet();
 
     /** Instantiated by ZAP through the add-on manifest; the extension is resolved lazily. */
     public CrimsonCaptchaPassiveScanner() {}
@@ -253,7 +249,7 @@ public class CrimsonCaptchaPassiveScanner extends PluginPassiveScanner {
             family = chosen.vendor.getFamily();
             vendorId = chosen.vendor.getId();
             vendorName = chosen.vendor.getVendor();
-            siteKey = chosen.siteKey;
+            siteKey = cleanSiteKey(chosen.siteKey);
             reportOnly = chosen.vendor.isReportOnly();
         } else if (!form.honeypotFields.isEmpty()) {
             family = ControlFamily.HONEYPOT;
@@ -292,6 +288,15 @@ public class CrimsonCaptchaPassiveScanner extends PluginPassiveScanner {
             record.setSourceHistoryId(msg.getHistoryRef().getHistoryId());
         }
         return ext.getControlStore().upsert(record);
+    }
+
+    // A site key comes from the page. Keep only the characters that real keys use.
+    private static String cleanSiteKey(String siteKey) {
+        if (siteKey == null) {
+            return null;
+        }
+        String clean = siteKey.replaceAll("[^0-9A-Za-z_./:-]", "");
+        return clean.length() > 200 ? clean.substring(0, 200) : clean;
     }
 
     /** Detect edge challenge headers (Cloudflare / AWS WAF) and catalogue them as report-only. */
@@ -415,7 +420,7 @@ public class CrimsonCaptchaPassiveScanner extends PluginPassiveScanner {
             String baseUrl) {
         String host = ControlStore.hostOf(baseUrl);
         String dedupKey = host + "|" + hit.siteKey;
-        if (!raisedTestKeys.add(dedupKey)) {
+        if (!ext.getRaisedTestKeys().add(dedupKey)) {
             return;
         }
         newAlert()

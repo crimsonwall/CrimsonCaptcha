@@ -60,15 +60,22 @@ public final class BaselineHeuristics {
         if (fp.hasChallengeMarkers()) {
             return false;
         }
+        return !hasFailureSign(response);
+    }
+
+    /** True when a response shows that the server rejected the request. */
+    static boolean looksRejected(HttpMessage response, ResponseFingerprint fp) {
+        return fp.getStatusClass() >= 4 || fp.hasChallengeMarkers() || hasFailureSign(response);
+    }
+
+    // Checks the visible text and the redirect target for failure words.
+    private static boolean hasFailureSign(HttpMessage response) {
         String body =
                 response.getResponseBody() == null ? "" : response.getResponseBody().toString();
-        if (FAILURE_MARKERS.matcher(body).find()) {
-            return false;
+        if (FAILURE_MARKERS.matcher(VisibleText.of(body)).find()) {
+            return true;
         }
         String location = response.getResponseHeader().getHeader("Location");
-        if (location != null && ERROR_LOCATION.matcher(location).find()) {
-            return false;
-        }
-        return true;
+        return location != null && ERROR_LOCATION.matcher(location).find();
     }
 }
