@@ -1555,6 +1555,15 @@ public final class CaptchaTestEngine {
         if (verdict == Verdict.MATCHES_HAPPY) {
             if (isRedirectBackToForm(fp)) {
                 unclear = "Redirect back to the form; success and failure look the same.";
+            } else if (fp.getStatusClass() == 3) {
+                // A redirect response has an empty body. The Location target is weak proof.
+                // Many sites redirect to one landing page after success and after a failed submit.
+                // A session cookie can also cause the redirect, not the form. So do not confirm a
+                // bypass from a redirect alone. Ask the tester to verify the submission by hand.
+                unclear =
+                        "Redirect-only match: the probe reached the success location with no body."
+                                + " Captcha enforcement is not confirmed. Verify this submission"
+                                + " manually.";
             } else if (suspectBaseline) {
                 unclear = "The manual happy baseline is an error response; verdict withheld.";
             }

@@ -312,6 +312,8 @@ public final class ExtensionCrimsonCaptcha extends ExtensionAdaptor implements H
                             ? Map.of()
                             : testingService.snapshotResults();
             SessionStateStore.save(file, getControlStore().all(), getTokenStore(), results);
+            // Remove old session files so tokens do not build up on disk over many sessions.
+            SessionStateStore.pruneOldSessions(file.getParent(), 20);
         } catch (Exception e) {
             LOGGER.debug("Could not persist CrimsonCaptcha session state", e);
         }

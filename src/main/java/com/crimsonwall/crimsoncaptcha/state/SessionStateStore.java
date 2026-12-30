@@ -135,6 +135,53 @@ public final class SessionStateStore {
         }
     }
 
+    /**
+     * Deletes old per-session state files to bound disk use and stored tokens.
+     *
+     * <p>The method keeps the newest files and removes the rest. It deletes nothing when the
+     * directory is missing. An input/output error is ignored, because this is only cleanup.
+     *
+     * @param dir the directory that holds the {@code session-*.json} files
+     * @param keep the number of newest files to keep (at least 1)
+     */
+    public static void pruneOldSessions(Path dir, int keep) {
+        if (dir == null || !Files.isDirectory(dir)) {
+            return;
+        }
+        int limit = Math.max(1, keep);
+        List<Path> files = new ArrayList<>();
+        try (java.util.stream.Stream<Path> stream = Files.list(dir)) {
+            stream.filter(SessionStateStore::isSessionFile).forEach(files::add);
+        } catch (IOException e) {
+            return;
+        }
+        if (files.size() <= limit) {
+            return;
+        }
+        // Sort by last change time. The oldest files come first.
+        files.sort(java.util.Comparator.comparingLong(SessionStateStore::lastModified));
+        for (int i = 0; i < files.size() - limit; i++) {
+            try {
+                Files.deleteIfExists(files.get(i));
+            } catch (IOException ignored) {
+                // Leave the file. The next run tries again.
+            }
+        }
+    }
+
+    private static boolean isSessionFile(Path path) {
+        String name = path.getFileName().toString();
+        return name.startsWith("session-") && name.endsWith(".json");
+    }
+
+    private static long lastModified(Path path) {
+        try {
+            return Files.getLastModifiedTime(path).toMillis();
+        } catch (IOException e) {
+            return 0L;
+        }
+    }
+
     private static String withoutSecrets(String json) {
         JSONObject root = new JSONObject(json);
         JSONArray records = root.getJSONArray("records");
