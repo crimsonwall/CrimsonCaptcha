@@ -64,13 +64,17 @@ public final class FormParser {
             Pattern.compile(
                     "(?i)(^|_)(e?mail|url|website|web_?site|phone|tel|hp|honeypot|honey|trap|bot"
                             + "|spam|company|organisation|organization|leave[_-]?empty"
-                            + "|do[_-]?not[_-]?fill|fill[_-]?later)");
+                            + "|do[_-]?not[_-]?fill|fill[_-]?later)(?![a-z])");
+
+    // Names of redirect targets, which are often hidden and empty.
+    private static final Pattern REDIRECT_NAME =
+            Pattern.compile("(?i)(return|redirect|next|callback|success|cancel|back|ref)[_-]?url$");
 
     private static final Pattern HIDDEN_CLASS =
             Pattern.compile("(?i)(^|\\s)(hp|hidden|visuallyhidden|sr-only|offscreen)($|\\s)");
 
     private static final Pattern HIDDEN_STYLE =
-            Pattern.compile("(?i)(display\\s*:\\s*none|visibility\\s*:\\s*hidden|opacity\\s*:\\s*0)");
+            Pattern.compile("(?i)(display\\s*:\\s*none|visibility\\s*:\\s*hidden|opacity\\s*:\\s*0(?:\\.0*)?(?![\\d.]))");
 
     private static final Pattern TIME_TRAP_NAME =
             Pattern.compile(
@@ -155,7 +159,7 @@ public final class FormParser {
 
             if ("hidden".equals(type)) {
                 if (value == null || value.isEmpty()) {
-                    if (HONEYPOT_NAME.matcher(name).find()) {
+                    if (HONEYPOT_NAME.matcher(name).find() && !REDIRECT_NAME.matcher(name).find()) {
                         honeypots.add(name);
                         continue;
                     }
@@ -286,6 +290,13 @@ public final class FormParser {
             }
             if (baseUrl == null || baseUrl.isEmpty()) {
                 return null;
+            }
+            if (action.startsWith("?")) {
+                // A query-only action keeps the script name of the page.
+                int cut = baseUrl.indexOf('?');
+                String path = cut < 0 ? baseUrl : baseUrl.substring(0, cut);
+                int hash = path.indexOf('#');
+                return (hash < 0 ? path : path.substring(0, hash)) + action;
             }
             return URI.create(baseUrl).resolve(action).toString();
         } catch (IllegalArgumentException e) {

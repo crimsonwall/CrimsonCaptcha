@@ -10,11 +10,11 @@
         "https?://(www\\.)?google\\.com/recaptcha/api\\.js",
         "https?://(www\\.)?google\\.com/recaptcha/",
         "https?://(www\\.)?gstatic\\.com/recaptcha/",
-        "class\\s*=\\s*[\"'][^\"']*\\bg-recaptcha\\b",
+        "class\\s*=\\s*[\"'][^\"']{0,500}\\bg-recaptcha\\b",
         "grecaptcha\\.render\\s*\\("
       ],
       "siteKeyPatterns": [
-        "data-sitekey\\s*=\\s*[\"']([^\"']+)[\"']",
+        "data-sitekey\\s*=\\s*[\"']([^\"']{1,500})[\"']",
         "sitekey\\s*[:=]\\s*[\"']([0-9A-Za-z_-]{20,})[\"']"
       ],
       "tokenFieldPatterns": [
@@ -84,7 +84,7 @@
       "siteKeyPatterns": [
         "render=([0-9A-Za-z_-]{20,})",
         "sitekey\\s*[:=]\\s*[\"']([0-9A-Za-z_-]{20,})[\"']",
-        "data-sitekey\\s*=\\s*[\"']([^\"']+)[\"']"
+        "data-sitekey\\s*=\\s*[\"']([^\"']{1,500})[\"']"
       ],
       "tokenFieldPatterns": [
         "g-recaptcha-response",
@@ -118,11 +118,11 @@
       "family": "VENDOR_CHALLENGE",
       "scriptPatterns": [
         "https?://(www\\.)?hcaptcha\\.com/1/api\\.js",
-        "class\\s*=\\s*[\"'][^\"']*\\bh-captcha\\b",
+        "class\\s*=\\s*[\"'][^\"']{0,500}\\bh-captcha\\b",
         "hcaptcha\\.render\\s*\\("
       ],
       "siteKeyPatterns": [
-        "data-sitekey\\s*=\\s*[\"']([^\"']+)[\"']",
+        "data-sitekey\\s*=\\s*[\"']([^\"']{1,500})[\"']",
         "sitekey\\s*[:=]\\s*[\"']([0-9a-f-]{20,})[\"']"
       ],
       "tokenFieldPatterns": [
@@ -169,11 +169,11 @@
       "family": "VENDOR_CHALLENGE",
       "scriptPatterns": [
         "https?://challenges\\.cloudflare\\.com/turnstile",
-        "class\\s*=\\s*[\"'][^\"']*\\bcf-turnstile\\b",
+        "class\\s*=\\s*[\"'][^\"']{0,500}\\bcf-turnstile\\b",
         "turnstile\\.render\\s*\\("
       ],
       "siteKeyPatterns": [
-        "data-sitekey\\s*=\\s*[\"']([^\"']+)[\"']",
+        "data-sitekey\\s*=\\s*[\"']([^\"']{1,500})[\"']",
         "sitekey\\s*[:=]\\s*[\"']([0-3]x[0-9A-Za-z]{20,})[\"']"
       ],
       "tokenFieldPatterns": [
@@ -223,12 +223,12 @@
       "vendor": "Friendly Captcha",
       "family": "PROOF_OF_WORK",
       "scriptPatterns": [
-        "https?://[^\"']*friendlycaptcha",
+        "https?://[^\"']{0,500}friendlycaptcha",
         "@friendlycaptcha/sdk",
-        "class\\s*=\\s*[\"'][^\"']*\\bfrc-captcha\\b"
+        "class\\s*=\\s*[\"'][^\"']{0,500}\\bfrc-captcha\\b"
       ],
       "siteKeyPatterns": [
-        "data-sitekey\\s*=\\s*[\"']([^\"']+)[\"']"
+        "data-sitekey\\s*=\\s*[\"']([^\"']{1,500})[\"']"
       ],
       "tokenFieldPatterns": [
         "frc-captcha-response",
@@ -247,13 +247,13 @@
       "vendor": "ALTCHA",
       "family": "PROOF_OF_WORK",
       "scriptPatterns": [
-        "https?://[^\"']*altcha\\.org",
+        "https?://[^\"']{0,500}altcha\\.org",
         "data-altcha\\s*=",
         "altcha-widget",
         "altcha\\.js"
       ],
       "siteKeyPatterns": [
-        "data-altcha-challengeurl\\s*=\\s*[\"']([^\"']+)[\"']"
+        "data-altcha-challengeurl\\s*=\\s*[\"']([^\"']{1,500})[\"']"
       ],
       "tokenFieldPatterns": [
         "altcha"
@@ -272,7 +272,7 @@
       "family": "EDGE_INTERSTITIAL",
       "scriptPatterns": [
         "challenges\\.cloudflare\\.com/cdn-cgi/challenge-platform",
-        "class\\s*=\\s*[\"'][^\"']*\\bcf-browser-verification\\b",
+        "class\\s*=\\s*[\"'][^\"']{0,500}\\bcf-browser-verification\\b",
         ">\\s*Checking your browser",
         ">\\s*Verify you are human",
         "cf-mitigated",
@@ -295,8 +295,8 @@
       "vendor": "AWS WAF Challenge",
       "family": "EDGE_INTERSTITIAL",
       "scriptPatterns": [
-        "https?://[^\"']*awswaf\\.com/",
-        "awswaf[^\"']*/challenge\\.js",
+        "https?://[^\"']{0,500}awswaf\\.com/",
+        "awswaf[^\"']{0,500}/challenge\\.js",
         "AwsWafIntegration",
         "aws-waf-token"
       ],
@@ -322,9 +322,9 @@
       "vendor": "GeeTest v3",
       "family": "PUZZLE",
       "scriptPatterns": [
-        "https?://[^\"']*gt\\.js",
-        "https?://[^\"']*geetest\\.com/",
-        "class\\s*=\\s*[\"'][^\"']*\\bgeetest[^\"']*[\"']"
+        "https?://[^\"']{0,500}gt\\.js",
+        "https?://[^\"']{0,500}geetest\\.com/",
+        "class\\s*=\\s*[\"'][^\"']{0,500}\\bgeetest[^\"']{0,500}[\"']"
       ],
       "siteKeyPatterns": [],
       "tokenFieldPatterns": [
@@ -352,11 +352,11 @@
       "scriptPatterns": [
         "gt4\\.js",
         "captcha\\.geetest\\.com",
-        "geetest\\.com/.*v4"
+        "geetest\\.com/[^\\s\"']{0,500}v4"
       ],
       "siteKeyPatterns": [
-        "captcha_id\\s*[:=]\\s*[\"']([^\"']+)[\"']",
-        "captchaId\\s*[:=]\\s*[\"']([^\"']+)[\"']"
+        "captcha_id\\s*[:=]\\s*[\"']([^\"']{1,500})[\"']",
+        "captchaId\\s*[:=]\\s*[\"']([^\"']{1,500})[\"']"
       ],
       "tokenFieldPatterns": [
         "captcha_output",
@@ -384,9 +384,9 @@
       "vendor": "Self-hosted image CAPTCHA",
       "family": "SELF_HOSTED_IMAGE",
       "scriptPatterns": [
-        "<img[^>]+src\\s*=\\s*[\"'][^\"]*securimage",
-        "<img[^>]+src\\s*=\\s*[\"'][^\"]*captcha[^\"']*/?\\.(?:png|jpe?g|gif|svg)",
-        "<img[^>]+src\\s*=\\s*[\"'][^\"]*(?:/|_=)captcha(?:\\.|/|-|_)",
+        "<img\\b[^<>]{0,500}?src\\s*=\\s*[\"'][^\"'<>]{0,500}?securimage",
+        "<img\\b[^<>]{0,500}?src\\s*=\\s*[\"'][^\"'<>]{0,500}?captcha[^\"'<>]{0,500}/?\\.(?:png|jpe?g|gif|svg)",
+        "<img\\b[^<>]{0,500}?src\\s*=\\s*[\"'][^\"'<>]{0,500}?(?:/|_=)captcha(?:\\.|/|-|_)",
         "simple-php-captcha",
         "kaptcha",
         "svg-captcha",
@@ -441,7 +441,7 @@
       "family": "EDGE_INTERSTITIAL",
       "scriptPatterns": [
         "https?://js\\.datadome\\.co/",
-        "https?://[^\"']*datadome\\.co/tags\\.js"
+        "https?://[^\"']{0,500}datadome\\.co/tags\\.js"
       ],
       "siteKeyPatterns": [],
       "tokenFieldPatterns": [],
@@ -462,8 +462,8 @@
       "vendor": "FingerprintJS",
       "family": "BEHAVIOURAL",
       "scriptPatterns": [
-        "https?://[^\"']*fingerprint(?:js)?(?:pro)?\\.(?:com|dev|io)/",
-        "https?://[^\"']*fpjs\\.(?:io|com|dev)/"
+        "https?://[^\"']{0,500}fingerprint(?:js)?(?:pro)?\\.(?:com|dev|io)/",
+        "https?://[^\"']{0,500}fpjs\\.(?:io|com|dev)/"
       ],
       "siteKeyPatterns": [],
       "tokenFieldPatterns": [],
@@ -477,8 +477,8 @@
       "vendor": "Castle",
       "family": "BEHAVIOURAL",
       "scriptPatterns": [
-        "https?://[^\"']*castle\\.io/",
-        "https?://[^\"']*d2l80zy9be89nv\\.cloudfront\\.net"
+        "https?://[^\"']{0,500}castle\\.io/",
+        "https?://[^\"']{0,500}d2l80zy9be89nv\\.cloudfront\\.net"
       ],
       "siteKeyPatterns": [],
       "tokenFieldPatterns": [
@@ -495,7 +495,7 @@
       "family": "BEHAVIOURAL",
       "scriptPatterns": [
         "https?://cdn\\.sift\\.com/",
-        "https?://[^\"']*sift\\.com/s\\.js"
+        "https?://[^\"']{0,500}sift\\.com/s\\.js"
       ],
       "siteKeyPatterns": [],
       "tokenFieldPatterns": [],
@@ -515,8 +515,8 @@
         "fc-token"
       ],
       "siteKeyPatterns": [
-        "data-pkey\\s*=\\s*[\"']([^\"']+)[\"']",
-        "public_key\\s*[:=]\\s*[\"']([^\"']+)[\"']"
+        "data-pkey\\s*=\\s*[\"']([^\"']{1,500})[\"']",
+        "public_key\\s*[:=]\\s*[\"']([^\"']{1,500})[\"']"
       ],
       "tokenFieldPatterns": [
         "fc-token",
@@ -635,8 +635,8 @@
         "smart-token"
       ],
       "siteKeyPatterns": [
-        "data-sitekey\\s*=\\s*[\"']([^\"']+)[\"']",
-        "sitekey\\s*[:=]\\s*[\"']([^\"']+)[\"']"
+        "data-sitekey\\s*=\\s*[\"']([^\"']{1,500})[\"']",
+        "sitekey\\s*[:=]\\s*[\"']([^\"']{1,500})[\"']"
       ],
       "tokenFieldPatterns": [
         "smart-token",
@@ -661,7 +661,7 @@
         "@mcaptcha"
       ],
       "siteKeyPatterns": [
-        "data-sitekey\\s*=\\s*[\"']([^\"']+)[\"']"
+        "data-sitekey\\s*=\\s*[\"']([^\"']{1,500})[\"']"
       ],
       "tokenFieldPatterns": [
         "mcaptcha__token",
@@ -684,7 +684,7 @@
       "family": "PROOF_OF_WORK",
       "scriptPatterns": [
         "@cap\\.js",
-        "cap\\.js",
+        "(?<![A-Za-z])cap\\.js",
         "cap-widget"
       ],
       "siteKeyPatterns": [],
@@ -711,7 +711,7 @@
         "procaptcha"
       ],
       "siteKeyPatterns": [
-        "data-sitekey\\s*=\\s*[\"']([^\"']+)[\"']"
+        "data-sitekey\\s*=\\s*[\"']([^\"']{1,500})[\"']"
       ],
       "tokenFieldPatterns": [
         "procaptcha-response",
