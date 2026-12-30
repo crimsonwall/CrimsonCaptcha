@@ -1,6 +1,6 @@
 <zapaddon>
     <name>CrimsonCaptcha</name>
-    <version>0.1.0</version>
+    <version>0.1.1</version>
     <status>beta</status>
     <description>Completeness and correctness testing of anti-automation controls (CAPTCHAs, challenges, honeypots, time-traps).</description>
     <author>Renico Koen / crimsonwall.com</author>
