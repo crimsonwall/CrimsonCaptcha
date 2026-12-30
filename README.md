@@ -2,7 +2,7 @@
 
 **Completeness and correctness testing of anti-automation controls, for authorised assessments.**
 
-![CrimsonCaptcha](https://img.shields.io/badge/version-0.1.0--beta-red)
+![CrimsonCaptcha](https://img.shields.io/badge/version-0.1.1--beta-red)
 ![ZAP](https://img.shields.io/badge/ZAP-2.17.0%2B-blue)
 ![License](https://img.shields.io/badge/license-Apache%202.0-green)
 
@@ -232,7 +232,7 @@ instead of sending unmutated probes.
 ### Manual Installation
 
 1. Download the latest `.zap` file from [Releases](https://github.com/crimsonwall/crimsoncaptcha/releases)
-2. In ZAP, navigate to **Manage Add-ons** → **Install**
+2. In ZAP, load it via **File > Load Add-on File...** (or **Tools > Manage Add-ons**, then **Load Add-on from File**)
 3. Select the downloaded file
 
 ---
