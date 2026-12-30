@@ -1,0 +1,42 @@
+<!DOCTYPE html PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN">
+<html>
+<head><meta http-equiv="Content-Type" content="text/html; charset=UTF-8">
+<title>CrimsonCaptcha Work Panel</title></head>
+<body>
+<h1>Work Panel</h1>
+<p>A dismissible <b>Quick start</b> banner at the top summarises the natural workflow:
+browse and submit the form once (or set a baseline), select a control, then test it. The
+<b>Preset</b> selector chooses which probes run: <i>Quick</i> (verification/branch/verb/structural
+checks), <i>Token lifecycle</i> (absent + replay/cross-context/stale) or <i>Full</i> (all
+probes; Options toggles still apply). The <b>Probes...</b> button opens a per-run checklist that
+overrides the preset until another preset is chosen.</p>
+<p>The upper table lists every catalogued control (host, action, method, family, vendor,
+token carrier, site key, captured token count, last tested and findings). When the catalogue
+is empty a short onboarding hint explains how to populate it. Use the filter box
+(<b>Ctrl+F</b>), <b>Only with findings</b> or <b>Esc</b> to clear the filter, and hover long
+cells (URL, token carrier, site key, findings) for the full value.</p>
+<p>The <b>Baseline</b> column shows <i>Ready</i> once a happy-path baseline has been captured
+(automatically from a successful proxied submission, or explicitly via the History right-click
+menu item <b>Use this response as happy baseline</b>). Without a baseline, possible bypasses are
+reported as verdicts with a note rather than confirmed findings.</p>
+<p>When the first control is catalogued it is selected automatically so <b>Test Selected</b> is
+immediately available. The <b>Set baseline...</b> / <b>Change baseline...</b> button beside the
+detail tabs lists completed History responses matching the selected control so a successful
+response can be chosen without hunting through the History tab. The catalogue, captured tokens
+and last outcomes are persisted per ZAP session and restored when that session is reopened. Selecting a record shows its last stored outcomes in the lower table
+(Test, Probe, Verdict, Finding, Response). Right-click a record for quick actions: test it, or
+copy the action URL, token carrier, vendor name or site key. Right-click an outcome to copy its
+summary or response body.</p>
+<p>Select an outcome to inspect the Summary, Request, Response and Diff tabs. <b>Copy tab</b>
+copies the current tab to the clipboard. The diff compares the probe response body with the
+absent-token baseline; the baseline outcome itself is labelled instead of being diffed with
+itself.</p>
+<p><b>Test Selected</b> (<b>F5</b> or double-click) runs the selected control directly; <b>Test
+Host</b> and <b>Test All</b> confirm the number of controls and the maximum number of requests
+before sending anything.
+A progress bar and live per-probe updates show progress. After a run a result banner
+summarises findings by severity and request count, with a <b>Show Alerts</b> shortcut when
+findings were raised. <b>Stop</b> interrupts any pacing delay and cancels the run. <b>Clear</b> removes the catalogue, tokens, results and alert
+de-duplication state. <b>Export</b> writes the catalogue and outcomes as JSON. The
+status bar shows persistent control/finding counts alongside run progress.</p>
+</body></html>

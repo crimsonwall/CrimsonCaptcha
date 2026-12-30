@@ -1,0 +1,18 @@
+<?xml version='1.0' encoding='UTF-8' ?>
+<!DOCTYPE toc
+  PUBLIC "-//Sun Microsystems Inc.//DTD JavaHelp TOC Version 2.0//EN"
+         "http://java.sun.com/products/javahelp/toc_2_0.dtd">
+
+<toc version="2.0">
+  <tocitem text="ZAP User Guide" tocid="toplevelitem">
+    <tocitem text="Add Ons" tocid="addons">
+      <tocitem text="CrimsonCaptcha" target="crimsoncaptcha.introduction">
+        <tocitem text="Work Panel" target="crimsoncaptcha.panel"/>
+        <tocitem text="Options" target="crimsoncaptcha.options"/>
+        <tocitem text="Passive Rule (60300)" target="crimsoncaptcha.pscan"/>
+        <tocitem text="Active Rule (60310)" target="crimsoncaptcha.ascan"/>
+        <tocitem text="Findings" target="crimsoncaptcha.findings"/>
+      </tocitem>
+    </tocitem>
+  </tocitem>
+</toc>

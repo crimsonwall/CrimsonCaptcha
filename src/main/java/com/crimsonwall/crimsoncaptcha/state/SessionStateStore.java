@@ -1,0 +1,549 @@
+/*
+ * CrimsonCaptcha - Anti-Automation Control Verification for ZAP.
+ *
+ * Renico Koen / Crimson Wall / 2026.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.crimsonwall.crimsoncaptcha.state;
+
+import com.crimsonwall.crimsoncaptcha.alert.FindingType;
+import com.crimsonwall.crimsoncaptcha.catalog.ControlFamily;
+import com.crimsonwall.crimsoncaptcha.catalog.FormControlRecord;
+import com.crimsonwall.crimsoncaptcha.test.ResponseComparator.Verdict;
+import com.crimsonwall.crimsoncaptcha.test.ResponseFingerprint;
+import com.crimsonwall.crimsoncaptcha.test.TestOutcome;
+import com.crimsonwall.crimsoncaptcha.test.TestRunResult;
+import com.crimsonwall.crimsoncaptcha.test.TestType;
+import com.crimsonwall.crimsoncaptcha.token.CapturedToken;
+import com.crimsonwall.crimsoncaptcha.token.TokenStore;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
+import org.json.JSONArray;
+import org.json.JSONObject;
+import org.parosproxy.paros.network.HttpMessage;
+import org.parosproxy.paros.network.HttpRequestHeader;
+
+/**
+ * JSON persistence for the per-session catalogue, captured tokens and panel outcomes so a tester
+ * returning to a saved ZAP session finds their previous results instead of an empty panel.
+ */
+public final class SessionStateStore {
+
+    private static final Logger LOGGER = LogManager.getLogger(SessionStateStore.class);
+    private static final int VERSION = 1;
+
+    private SessionStateStore() {}
+
+    /** Loaded state ready to be applied to the live stores. */
+    public static final class Snapshot {
+        public final List<FormControlRecord> records = new ArrayList<>();
+        public final List<CapturedToken> tokens = new ArrayList<>();
+        public final Map<String, TestRunResult> results = new LinkedHashMap<>();
+    }
+
+    public static String toJson(
+            List<FormControlRecord> records,
+            TokenStore tokenStore,
+            Map<String, TestRunResult> results) {
+        JSONObject root = new JSONObject();
+        root.put("version", VERSION);
+        JSONArray recArr = new JSONArray();
+        if (records != null) {
+            for (FormControlRecord record : records) {
+                recArr.put(recordToJson(record));
+            }
+        }
+        root.put("records", recArr);
+
+        JSONArray tokenArr = new JSONArray();
+        if (tokenStore != null) {
+            for (Map.Entry<String, List<CapturedToken>> e : tokenStore.snapshot().entrySet()) {
+                for (CapturedToken token : e.getValue()) {
+                    tokenArr.put(tokenToJson(token));
+                }
+            }
+        }
+        root.put("tokens", tokenArr);
+
+        JSONObject resultsObj = new JSONObject();
+        if (results != null) {
+            for (Map.Entry<String, TestRunResult> e : results.entrySet()) {
+                resultsObj.put(e.getKey(), resultToJson(e.getValue()));
+            }
+        }
+        root.put("results", resultsObj);
+        return root.toString(2);
+    }
+
+    public static void save(
+            Path file,
+            List<FormControlRecord> records,
+            TokenStore tokenStore,
+            Map<String, TestRunResult> results)
+            throws IOException {
+        String json = toJson(records, tokenStore, results);
+        if (file.getParent() != null) {
+            Files.createDirectories(file.getParent());
+        }
+        Path tmp = file.resolveSibling(file.getFileName() + ".tmp");
+        Files.writeString(tmp, json, StandardCharsets.UTF_8);
+        try {
+            Files.move(
+                    tmp,
+                    file,
+                    StandardCopyOption.REPLACE_EXISTING,
+                    StandardCopyOption.ATOMIC_MOVE);
+        } catch (IOException e) {
+            Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING);
+        }
+    }
+
+    /** Parses a portable run-bundle JSON string into a snapshot. */
+    public static Snapshot parse(String json) {
+        Snapshot snapshot = new Snapshot();
+        if (json == null || json.isBlank()) {
+            return snapshot;
+        }
+        try {
+            JSONObject root = new JSONObject(json);
+            if (root.optInt("version", 0) != VERSION) {
+                LOGGER.warn("Ignoring CrimsonCaptcha session state with unsupported version");
+                return snapshot;
+            }
+            JSONArray recArr = root.optJSONArray("records");
+            if (recArr != null) {
+                for (int i = 0; i < recArr.length(); i++) {
+                    JSONObject o = recArr.optJSONObject(i);
+                    if (o == null) {
+                        continue;
+                    }
+                    try {
+                        snapshot.records.add(recordFromJson(o));
+                    } catch (RuntimeException e) {
+                        LOGGER.debug("Skipping malformed persisted record", e);
+                    }
+                }
+            }
+            JSONArray tokenArr = root.optJSONArray("tokens");
+            if (tokenArr != null) {
+                for (int i = 0; i < tokenArr.length(); i++) {
+                    JSONObject o = tokenArr.optJSONObject(i);
+                    if (o == null) {
+                        continue;
+                    }
+                    try {
+                        snapshot.tokens.add(tokenFromJson(o));
+                    } catch (RuntimeException e) {
+                        LOGGER.debug("Skipping malformed persisted token", e);
+                    }
+                }
+            }
+            JSONObject resultsObj = root.optJSONObject("results");
+            if (resultsObj != null) {
+                for (String key : resultsObj.keySet()) {
+                    JSONObject o = resultsObj.optJSONObject(key);
+                    if (o == null) {
+                        continue;
+                    }
+                    try {
+                        snapshot.results.put(key, resultFromJson(key, o));
+                    } catch (RuntimeException e) {
+                        LOGGER.debug("Skipping malformed persisted result for {}", key, e);
+                    }
+                }
+            }
+        } catch (Exception e) {
+            LOGGER.warn("Could not parse CrimsonCaptcha run bundle: {}", e.getMessage());
+        }
+        return snapshot;
+    }
+
+    public static Snapshot load(Path file) {
+        if (file == null || !Files.isRegularFile(file)) {
+            return new Snapshot();
+        }
+        try {
+            return parse(Files.readString(file, StandardCharsets.UTF_8));
+        } catch (Exception e) {
+            LOGGER.warn(
+                    "Could not load CrimsonCaptcha session state from {}: {}",
+                    file,
+                    e.getMessage());
+            return new Snapshot();
+        }
+    }
+
+    // --- records -------------------------------------------------------------
+
+    private static JSONObject recordToJson(FormControlRecord r) {
+        JSONObject o = new JSONObject();
+        o.put("key", r.getKey());
+        o.put("host", r.getHost());
+        o.put("actionUrl", r.getActionUrl());
+        o.put("method", r.getMethod());
+        o.put("family", r.getFamily() == null ? "" : r.getFamily().name());
+        o.put("vendorId", r.getVendorId());
+        o.put("vendorName", r.getVendorName());
+        o.put("siteKey", r.getSiteKey() == null ? "" : r.getSiteKey());
+        o.put("tokenField", r.getTokenField() == null ? "" : r.getTokenField());
+        o.put("tokenHeader", r.getTokenHeader() == null ? "" : r.getTokenHeader());
+        o.put("tokenCookie", r.getTokenCookie() == null ? "" : r.getTokenCookie());
+        o.put("evidence", r.getEvidence());
+        o.put("reportOnly", r.isReportOnly());
+        o.put("sourceHistoryId", r.getSourceHistoryId());
+        o.put("sourcePageUrl", r.getSourcePageUrl() == null ? "" : r.getSourcePageUrl());
+        o.put("bodyType", r.getBodyType().name());
+        o.put("lastTested", r.getLastTested());
+        o.put("lastTestSummary", r.getLastTestSummary());
+        o.put("previousLastTestSummary", r.getPreviousLastTestSummary());
+        o.put("previousFindings", new JSONArray(r.getPreviousFindings()));
+        o.put("triageStatus", r.getTriageStatus().name());
+        o.put("triageNote", r.getTriageNote());
+        o.put("baselineSource", r.getBaselineSource() == null ? "" : r.getBaselineSource().name());
+        o.put("baselineCapturedAt", r.getBaselineCapturedAt());
+        o.put("baselineHistoryId", r.getBaselineHistoryId());
+        JSONObject fields = new JSONObject();
+        for (Map.Entry<String, String> e : r.getFields().entrySet()) {
+            fields.put(e.getKey(), e.getValue() == null ? "" : e.getValue());
+        }
+        o.put("fields", fields);
+        o.put("honeypotFields", new JSONArray(r.getHoneypotFields()));
+        o.put("timeTrapFields", new JSONArray(r.getTimeTrapFields()));
+        o.put("findings", new JSONArray(new LinkedHashSet<>(r.getFindings())));
+        JSONArray baselineHistory = new JSONArray();
+        for (com.crimsonwall.crimsoncaptcha.catalog.BaselineSnapshot snap : r.getBaselineHistory()) {
+            JSONObject so = new JSONObject();
+            so.put("source", snap.getSource().name());
+            so.put("capturedAt", snap.getCapturedAt());
+            so.put("historyId", snap.getHistoryId());
+            so.put("statusClass", snap.getStatusClass());
+            so.put("redirect", snap.getRedirect().name());
+            so.put("bodyHash", snap.getBodyHash());
+            so.put("challengeMarkers", snap.hasChallengeMarkers());
+            so.put("contentType", snap.getContentType());
+            baselineHistory.put(so);
+        }
+        o.put("baselineHistory", baselineHistory);
+        ResponseFingerprint fp = r.getHappyFingerprint();
+        if (fp != null) {
+            JSONObject f = new JSONObject();
+            f.put("statusClass", fp.getStatusClass());
+            f.put("redirect", fp.getRedirect().name());
+            f.put("bodyHash", fp.getBodyHash());
+            f.put("challengeMarkers", fp.hasChallengeMarkers());
+            f.put("contentType", fp.getContentType());
+            o.put("happyFingerprint", f);
+        }
+        HttpMessage template = r.getRequestTemplate();
+        if (template != null && template.getRequestHeader() != null) {
+            JSONObject t = new JSONObject();
+            t.put("header", template.getRequestHeader().toString());
+            t.put("body", template.getRequestBody() == null ? "" : template.getRequestBody().toString());
+            o.put("requestTemplate", t);
+        }
+        return o;
+    }
+
+    private static FormControlRecord recordFromJson(JSONObject o) {
+        ControlFamily family = null;
+        String fam = o.optString("family", "");
+        if (!fam.isEmpty()) {
+            try {
+                family = ControlFamily.valueOf(fam);
+            } catch (IllegalArgumentException ignored) {
+                // Leave null; callers guard display of family.
+            }
+        }
+        FormControlRecord r =
+                new FormControlRecord(
+                        o.getString("key"),
+                        o.getString("host"),
+                        o.getString("actionUrl"),
+                        o.getString("method"),
+                        family);
+        r.setVendorId(o.optString("vendorId", ""));
+        r.setVendorName(o.optString("vendorName", ""));
+        String siteKey = o.optString("siteKey", "");
+        if (!siteKey.isEmpty()) {
+            r.setSiteKey(siteKey);
+        }
+        String tokenField = o.optString("tokenField", "");
+        if (!tokenField.isEmpty()) {
+            r.setTokenField(tokenField);
+        }
+        String tokenHeader = o.optString("tokenHeader", "");
+        if (!tokenHeader.isEmpty()) {
+            r.setTokenHeader(tokenHeader);
+        }
+        String tokenCookie = o.optString("tokenCookie", "");
+        if (!tokenCookie.isEmpty()) {
+            r.setTokenCookie(tokenCookie);
+        }
+        r.setEvidence(o.optString("evidence", ""));
+        r.setReportOnly(o.optBoolean("reportOnly", false));
+        r.setSourceHistoryId(o.optInt("sourceHistoryId", 0));
+        String sourcePageUrl = o.optString("sourcePageUrl", "");
+        if (!sourcePageUrl.isEmpty()) {
+            r.setSourcePageUrl(sourcePageUrl);
+        }
+        try {
+            r.setBodyType(FormControlRecord.BodyType.valueOf(o.optString("bodyType", "FORM")));
+        } catch (IllegalArgumentException ignored) {
+            // Keep default.
+        }
+        r.setLastTested(o.optLong("lastTested", 0));
+        r.setLastTestSummary(o.optString("lastTestSummary", ""));
+        r.setPreviousLastTestSummary(o.optString("previousLastTestSummary", ""));
+        r.setPreviousFindings(stringList(o.optJSONArray("previousFindings")));
+        try {
+            r.setTriageStatus(com.crimsonwall.crimsoncaptcha.catalog.TriageStatus.valueOf(
+                    o.optString("triageStatus", "OPEN")));
+        } catch (IllegalArgumentException ignored) {
+            // Keep default OPEN.
+        }
+        r.setTriageNote(o.optString("triageNote", ""));
+        String baselineSource = o.optString("baselineSource", "");
+        if (!baselineSource.isEmpty()) {
+            try {
+                r.setBaselineSource(FormControlRecord.BaselineSource.valueOf(baselineSource));
+            } catch (IllegalArgumentException ignored) {
+                // Leave unknown provenance unset.
+            }
+        }
+        r.setBaselineCapturedAt(o.optLong("baselineCapturedAt", 0));
+        r.setBaselineHistoryId(o.optInt("baselineHistoryId", 0));
+        JSONObject fields = o.optJSONObject("fields");
+        LinkedHashMap<String, String> fieldMap = new LinkedHashMap<>();
+        if (fields != null) {
+            for (String name : fields.keySet()) {
+                fieldMap.put(name, fields.optString(name, ""));
+            }
+        }
+        if (!fieldMap.isEmpty()) {
+            r.setFields(fieldMap);
+        }
+        r.setHoneypotFields(stringList(o.optJSONArray("honeypotFields")));
+        r.setTimeTrapFields(stringList(o.optJSONArray("timeTrapFields")));
+        Set<String> findings = new LinkedHashSet<>(stringList(o.optJSONArray("findings")));
+        r.setFindings(findings);
+        JSONObject f = o.optJSONObject("happyFingerprint");
+        if (f != null) {
+            ResponseFingerprint.RedirectClass redirect;
+            try {
+                redirect =
+                        ResponseFingerprint.RedirectClass.valueOf(
+                                f.optString("redirect", "NONE"));
+            } catch (IllegalArgumentException e) {
+                redirect = ResponseFingerprint.RedirectClass.NONE;
+            }
+            r.setHappyFingerprint(
+                    new ResponseFingerprint(
+                            f.optInt("statusClass", 0),
+                            redirect,
+                            f.optString("bodyHash", ""),
+                            f.optBoolean("challengeMarkers", false),
+                            f.optString("contentType", "")));
+        }
+        JSONArray hist = o.optJSONArray("baselineHistory");
+        if (hist != null) {
+            List<com.crimsonwall.crimsoncaptcha.catalog.BaselineSnapshot> restoredHistory =
+                    new ArrayList<>();
+            for (int i = 0; i < hist.length(); i++) {
+                JSONObject so = hist.optJSONObject(i);
+                if (so == null) {
+                    continue;
+                }
+                FormControlRecord.BaselineSource source;
+                try {
+                    source =
+                            FormControlRecord.BaselineSource.valueOf(
+                                    so.optString("source", "AUTO"));
+                } catch (IllegalArgumentException e) {
+                    source = FormControlRecord.BaselineSource.AUTO;
+                }
+                ResponseFingerprint.RedirectClass redirect;
+                try {
+                    redirect =
+                            ResponseFingerprint.RedirectClass.valueOf(
+                                    so.optString("redirect", "NONE"));
+                } catch (IllegalArgumentException e) {
+                    redirect = ResponseFingerprint.RedirectClass.NONE;
+                }
+                ResponseFingerprint snapFp =
+                        new ResponseFingerprint(
+                                so.optInt("statusClass", 0),
+                                redirect,
+                                so.optString("bodyHash", ""),
+                                so.optBoolean("challengeMarkers", false),
+                                so.optString("contentType", ""));
+                restoredHistory.add(
+                        new com.crimsonwall.crimsoncaptcha.catalog.BaselineSnapshot(
+                                source, so.optLong("capturedAt", 0), so.optInt("historyId", 0), snapFp));
+            }
+            r.restoreBaselineHistory(restoredHistory);
+        }
+        JSONObject t = o.optJSONObject("requestTemplate");
+        if (t != null) {
+            try {
+                HttpRequestHeader header = new HttpRequestHeader(t.optString("header", ""));
+                HttpMessage msg = new HttpMessage(header);
+                msg.getRequestBody().setBody(t.optString("body", ""));
+                r.setRequestTemplate(msg);
+            } catch (Exception e) {
+                LOGGER.debug("Could not restore request template for {}", r.getKey(), e);
+            }
+        }
+        return r;
+    }
+
+    private static List<String> stringList(JSONArray arr) {
+        List<String> out = new ArrayList<>();
+        if (arr != null) {
+            for (int i = 0; i < arr.length(); i++) {
+                String v = arr.optString(i, null);
+                if (v != null) {
+                    out.add(v);
+                }
+            }
+        }
+        return out;
+    }
+
+    // --- tokens --------------------------------------------------------------
+
+    private static JSONObject tokenToJson(CapturedToken t) {
+        JSONObject o = new JSONObject();
+        o.put("formKey", t.getFormKey());
+        o.put("value", t.getValue());
+        o.put("timestamp", t.getTimestamp());
+        o.put("historyId", t.getHistoryId());
+        JSONObject fields = new JSONObject();
+        for (Map.Entry<String, String> e : t.getFieldValues().entrySet()) {
+            fields.put(e.getKey(), e.getValue());
+        }
+        o.put("fields", fields);
+        return o;
+    }
+
+    private static CapturedToken tokenFromJson(JSONObject o) {
+        JSONObject fields = o.optJSONObject("fields");
+        LinkedHashMap<String, String> fieldMap = new LinkedHashMap<>();
+        if (fields != null) {
+            for (String name : fields.keySet()) {
+                fieldMap.put(name, fields.optString(name, ""));
+            }
+        }
+        return new CapturedToken(
+                o.getString("value"),
+                o.getString("formKey"),
+                o.optLong("timestamp", System.currentTimeMillis()),
+                o.optInt("historyId", 0),
+                fieldMap);
+    }
+
+    // --- results -------------------------------------------------------------
+
+    private static JSONObject resultToJson(TestRunResult r) {
+        JSONObject o = new JSONObject();
+        o.put("requestsSent", r.getRequestsSent());
+        o.put("volumeCapped", r.isVolumeCapped());
+        JSONArray arr = new JSONArray();
+        for (TestOutcome outcome : r.getOutcomes()) {
+            JSONObject oo = new JSONObject();
+            oo.put("test", outcome.getTestType().name());
+            oo.put("label", outcome.getLabel());
+            oo.put("requestSummary", outcome.getRequestSummary());
+            oo.put("responseSummary", outcome.getResponseSummary());
+            if (outcome.getVerdict() != null) {
+                oo.put("verdict", outcome.getVerdict().name());
+            }
+            if (outcome.getFinding() != null) {
+                oo.put("finding", outcome.getFinding().name());
+            }
+            oo.put("note", outcome.getNote());
+            oo.put("skipped", outcome.isSkipped());
+            oo.put("skipReason", outcome.getSkipReason());
+            oo.put("requestBodySnippet", outcome.getRequestBodySnippet());
+            oo.put("responseBodySnippet", outcome.getResponseBodySnippet());
+            oo.put("requestHeaders", outcome.getRequestHeaders());
+            oo.put("responseHeaders", outcome.getResponseHeaders());
+            arr.put(oo);
+        }
+        o.put("outcomes", arr);
+        return o;
+    }
+
+    private static TestRunResult resultFromJson(String formKey, JSONObject o) {
+        List<TestOutcome> outcomes = new ArrayList<>();
+        JSONArray arr = o.optJSONArray("outcomes");
+        if (arr != null) {
+            for (int i = 0; i < arr.length(); i++) {
+                JSONObject oo = arr.optJSONObject(i);
+                if (oo == null) {
+                    continue;
+                }
+                TestType type = TestType.valueOf(oo.getString("test"));
+                Verdict verdict = null;
+                String v = oo.optString("verdict", "");
+                if (!v.isEmpty()) {
+                    try {
+                        verdict = Verdict.valueOf(v);
+                    } catch (IllegalArgumentException ignored) {
+                        // Leave null.
+                    }
+                }
+                FindingType finding = null;
+                String f = oo.optString("finding", "");
+                if (!f.isEmpty()) {
+                    try {
+                        finding = FindingType.valueOf(f);
+                    } catch (IllegalArgumentException ignored) {
+                        // Leave null.
+                    }
+                }
+                outcomes.add(
+                        TestOutcome.restore(
+                                type,
+                                oo.optString("label", ""),
+                                oo.optString("requestSummary", ""),
+                                oo.optString("responseSummary", ""),
+                                verdict,
+                                finding,
+                                oo.optString("note", ""),
+                                oo.optBoolean("skipped", false),
+                                oo.optString("skipReason", ""),
+                                oo.optString("requestBodySnippet", ""),
+                                oo.optString("responseBodySnippet", ""),
+                                oo.optString("requestHeaders", ""),
+                                oo.optString("responseHeaders", "")));
+            }
+        }
+        return TestRunResult.restore(
+                formKey,
+                outcomes,
+                o.optInt("requestsSent", 0),
+                o.optBoolean("volumeCapped", false));
+    }
+}

@@ -1,0 +1,789 @@
+{
+  "version": 1,
+  "notes": "CrimsonCaptcha detection catalog. An updatable data table (not hard-coded logic) so new vendors and field-name drift can be handled without code changes. All patterns are Java regex, applied case-insensitively. scriptPatterns are matched against the full response body (script src, container markup, interstitial text). siteKeyPatterns must capture the site key in group 1. tokenFieldPatterns are matched (case-insensitively, full match) against form field names and JSON body keys. Replace or extend this file via the plugin options to handle vendor drift.",
+  "vendors": [
+    {
+      "id": "recaptcha-v2",
+      "vendor": "Google reCAPTCHA v2",
+      "family": "VENDOR_CHALLENGE",
+      "scriptPatterns": [
+        "https?://(www\\.)?google\\.com/recaptcha/api\\.js",
+        "https?://(www\\.)?google\\.com/recaptcha/",
+        "https?://(www\\.)?gstatic\\.com/recaptcha/",
+        "class\\s*=\\s*[\"'][^\"']*\\bg-recaptcha\\b",
+        "grecaptcha\\.render\\s*\\("
+      ],
+      "siteKeyPatterns": [
+        "data-sitekey\\s*=\\s*[\"']([^\"']+)[\"']",
+        "sitekey\\s*[:=]\\s*[\"']([0-9A-Za-z_-]{20,})[\"']"
+      ],
+      "tokenFieldPatterns": [
+        "g-recaptcha-response",
+        "recaptcha_response_field"
+      ],
+      "testSiteKeys": [
+        {
+          "key": "6LeIxAcTAAAAAJcZVRqyHh71UMIEGNQ_MXjiZKhI",
+          "behavior": "PASS",
+          "note": "Documented reCAPTCHA test key: always passes, never challenges."
+        }
+      ],
+      "tokenShape": "BASE64ISH",
+      "reportOnly": false,
+      "notes": "Checkbox/image-grid challenge. Server must verify the token with Google's siteverify API, check the success field, hostname and action binding, and treat it as single-use.",
+      "iframePatterns": [
+        "recaptcha/api2/anchor",
+        "recaptcha/enterprise/anchor"
+      ]
+    },
+    {
+      "id": "recaptcha-v3",
+      "vendor": "Google reCAPTCHA v3",
+      "family": "INVISIBLE_SCORE",
+      "scriptPatterns": [
+        "google\\.com/recaptcha/api\\.js\\?render=",
+        "grecaptcha\\.execute\\s*\\("
+      ],
+      "siteKeyPatterns": [
+        "render=([0-9A-Za-z_-]{20,})"
+      ],
+      "tokenFieldPatterns": [
+        "g-recaptcha-response",
+        "recaptcha_token",
+        "recaptchatoken"
+      ],
+      "testSiteKeys": [
+        {
+          "key": "6LeIxAcTAAAAAJcZVRqyHh71UMIEGNQ_MXjiZKhI",
+          "behavior": "PASS",
+          "note": "Documented reCAPTCHA test key: always passes, never challenges."
+        }
+      ],
+      "tokenShape": "BASE64ISH",
+      "reportOnly": false,
+      "notes": "Invisible score-based challenge. The server is expected to check both the score threshold and the action name; tokens are single-use and action-bound.",
+      "iframePatterns": [
+        "recaptcha/api2/anchor",
+        "recaptcha/enterprise/anchor"
+      ],
+      "responseJsonTokenPatterns": [
+        "captchaToken",
+        "captcha_token"
+      ]
+    },
+    {
+      "id": "recaptcha-enterprise",
+      "vendor": "Google reCAPTCHA Enterprise",
+      "family": "INVISIBLE_SCORE",
+      "scriptPatterns": [
+        "grecaptcha\\.enterprise",
+        "recaptcha/enterprise\\.js",
+        "enterprise\\.js\\?render=",
+        "grecaptcha\\.enterprise\\.execute"
+      ],
+      "siteKeyPatterns": [
+        "render=([0-9A-Za-z_-]{20,})",
+        "sitekey\\s*[:=]\\s*[\"']([0-9A-Za-z_-]{20,})[\"']",
+        "data-sitekey\\s*=\\s*[\"']([^\"']+)[\"']"
+      ],
+      "tokenFieldPatterns": [
+        "g-recaptcha-response",
+        "recaptcha_token",
+        "recaptchaToken",
+        "recaptcha_enterprise_token"
+      ],
+      "tokenHeaderPatterns": [],
+      "tokenCookiePatterns": [],
+      "testSiteKeys": [
+        {
+          "key": "6LeIxAcTAAAAAJcZVRqyHh71UMIEGNQ_MXjiZKhI",
+          "behavior": "PASS",
+          "note": "Documented reCAPTCHA test site key: always passes, never challenges."
+        }
+      ],
+      "tokenShape": "BASE64ISH",
+      "reportOnly": false,
+      "notes": "Enterprise score/action assessment. Server should verify with the Enterprise API, enforce the score threshold and expected action, and treat tokens as single-use.",
+      "iframePatterns": [
+        "recaptcha/enterprise/anchor"
+      ],
+      "responseJsonTokenPatterns": [
+        "captchaToken",
+        "captcha_token"
+      ]
+    },
+    {
+      "id": "hcaptcha",
+      "vendor": "hCaptcha",
+      "family": "VENDOR_CHALLENGE",
+      "scriptPatterns": [
+        "https?://(www\\.)?hcaptcha\\.com/1/api\\.js",
+        "class\\s*=\\s*[\"'][^\"']*\\bh-captcha\\b",
+        "hcaptcha\\.render\\s*\\("
+      ],
+      "siteKeyPatterns": [
+        "data-sitekey\\s*=\\s*[\"']([^\"']+)[\"']",
+        "sitekey\\s*[:=]\\s*[\"']([0-9a-f-]{20,})[\"']"
+      ],
+      "tokenFieldPatterns": [
+        "h-captcha-response",
+        "g-recaptcha-response"
+      ],
+      "testSiteKeys": [
+        {
+          "key": "10000000-ffff-ffff-ffff-000000000001",
+          "behavior": "PASS",
+          "note": "Documented hCaptcha publisher/Pro test sitekey: always passes."
+        },
+        {
+          "key": "20000000-ffff-ffff-ffff-000000000002",
+          "behavior": "PASS",
+          "note": "Documented hCaptcha Enterprise test sitekey: always passes, safe."
+        },
+        {
+          "key": "30000000-ffff-ffff-ffff-000000000003",
+          "behavior": "PASSIVE",
+          "note": "Documented hCaptcha Enterprise test sitekey: always passive (no challenge)."
+        },
+        {
+          "key": "20000000-ffff-ffff-ffff-000000000001",
+          "behavior": "BLOCK",
+          "note": "Legacy documented hCaptcha test sitekey: always blocks."
+        }
+      ],
+      "tokenShape": "UUID",
+      "reportOnly": false,
+      "notes": "Privacy-focused checkbox/image challenge. Also claims the g-recaptcha-response field name in compatibility mode.",
+      "iframePatterns": [
+        "newassets\\.hcaptcha\\.com/captcha/"
+      ],
+      "tokenRegex": "^[0-9a-fA-F-]{20,}$",
+      "responseJsonTokenPatterns": [
+        "hcaptchaToken",
+        "hcaptcha_token"
+      ]
+    },
+    {
+      "id": "turnstile",
+      "vendor": "Cloudflare Turnstile",
+      "family": "VENDOR_CHALLENGE",
+      "scriptPatterns": [
+        "https?://challenges\\.cloudflare\\.com/turnstile",
+        "class\\s*=\\s*[\"'][^\"']*\\bcf-turnstile\\b",
+        "turnstile\\.render\\s*\\("
+      ],
+      "siteKeyPatterns": [
+        "data-sitekey\\s*=\\s*[\"']([^\"']+)[\"']",
+        "sitekey\\s*[:=]\\s*[\"']([0-3]x[0-9A-Za-z]{20,})[\"']"
+      ],
+      "tokenFieldPatterns": [
+        "cf-turnstile-response"
+      ],
+      "testSiteKeys": [
+        {
+          "key": "1x00000000000000000000AA",
+          "behavior": "PASS",
+          "note": "Documented Turnstile test sitekey: visible, always passes."
+        },
+        {
+          "key": "2x00000000000000000000AB",
+          "behavior": "BLOCK",
+          "note": "Documented Turnstile test sitekey: visible, always blocks."
+        },
+        {
+          "key": "1x00000000000000000000BB",
+          "behavior": "PASS",
+          "note": "Documented Turnstile test sitekey: invisible, always passes."
+        },
+        {
+          "key": "2x00000000000000000000BB",
+          "behavior": "BLOCK",
+          "note": "Documented Turnstile test sitekey: invisible, always blocks."
+        },
+        {
+          "key": "3x00000000000000000000FF",
+          "behavior": "INTERACTIVE",
+          "note": "Documented Turnstile test sitekey: forces an interactive challenge."
+        }
+      ],
+      "tokenShape": "BASE64ISH",
+      "reportOnly": false,
+      "notes": "Edge-provider managed challenge widget. Tokens are single-use, hostname-bound and short-lived.",
+      "iframePatterns": [
+        "challenges\\.cloudflare\\.com/cdn-cgi/challenge-platform"
+      ],
+      "responseJsonTokenPatterns": [
+        "turnstileToken",
+        "turnstile_token",
+        "cfTurnstileResponse"
+      ]
+    },
+    {
+      "id": "friendly-captcha",
+      "vendor": "Friendly Captcha",
+      "family": "PROOF_OF_WORK",
+      "scriptPatterns": [
+        "https?://[^\"']*friendlycaptcha",
+        "@friendlycaptcha/sdk",
+        "class\\s*=\\s*[\"'][^\"']*\\bfrc-captcha\\b"
+      ],
+      "siteKeyPatterns": [
+        "data-sitekey\\s*=\\s*[\"']([^\"']+)[\"']"
+      ],
+      "tokenFieldPatterns": [
+        "frc-captcha-response",
+        "frc-captcha-solution"
+      ],
+      "testSiteKeys": [],
+      "tokenShape": "HEX",
+      "reportOnly": false,
+      "notes": "Proof-of-work puzzle; the client spends compute to mint a solution token the server verifies.",
+      "responseJsonTokenPatterns": [
+        "friendlyCaptchaToken"
+      ]
+    },
+    {
+      "id": "altcha",
+      "vendor": "ALTCHA",
+      "family": "PROOF_OF_WORK",
+      "scriptPatterns": [
+        "https?://[^\"']*altcha\\.org",
+        "data-altcha\\s*=",
+        "altcha-widget",
+        "altcha\\.js"
+      ],
+      "siteKeyPatterns": [
+        "data-altcha-challengeurl\\s*=\\s*[\"']([^\"']+)[\"']"
+      ],
+      "tokenFieldPatterns": [
+        "altcha"
+      ],
+      "testSiteKeys": [],
+      "tokenShape": "BASE64ISH",
+      "reportOnly": false,
+      "notes": "Proof-of-work challenge using hashed payload signatures; the token field carries the solved payload.",
+      "responseJsonTokenPatterns": [
+        "altchaPayload"
+      ]
+    },
+    {
+      "id": "cloudflare-managed",
+      "vendor": "Cloudflare Managed Challenge",
+      "family": "EDGE_INTERSTITIAL",
+      "scriptPatterns": [
+        "challenges\\.cloudflare\\.com/cdn-cgi/challenge-platform",
+        "class\\s*=\\s*[\"'][^\"']*\\bcf-browser-verification\\b",
+        ">\\s*Checking your browser",
+        ">\\s*Verify you are human",
+        "cf-mitigated",
+        "cdn-cgi/challenge-platform"
+      ],
+      "siteKeyPatterns": [],
+      "tokenFieldPatterns": [],
+      "testSiteKeys": [],
+      "tokenShape": "FREE_TEXT",
+      "reportOnly": true,
+      "notes": "Report-only edge challenge. cf_clearance is a multi-use, device-bound clearance credential (not a one-time token); __cf_bm is a bot-management cookie. Detect via cf-mitigated: challenge response header and challenge-platform assets.",
+      "tokenCookiePatterns": [
+        "cf_clearance",
+        "__cf_bm"
+      ],
+      "multiUseToken": true
+    },
+    {
+      "id": "aws-waf",
+      "vendor": "AWS WAF Challenge",
+      "family": "EDGE_INTERSTITIAL",
+      "scriptPatterns": [
+        "https?://[^\"']*awswaf\\.com/",
+        "awswaf[^\"']*/challenge\\.js",
+        "AwsWafIntegration",
+        "aws-waf-token"
+      ],
+      "siteKeyPatterns": [],
+      "tokenFieldPatterns": [
+        "aws-waf-token"
+      ],
+      "tokenHeaderPatterns": [
+        "x-aws-waf-token",
+        "aws-waf-token"
+      ],
+      "testSiteKeys": [],
+      "tokenShape": "BASE64ISH",
+      "reportOnly": false,
+      "notes": "Edge session credential/captcha token. aws-waf-token (cookie or x-aws-waf-token header) is multi-use within an immunity window (default 300 s, configurable); replay/stale probes are skipped as expected behaviour. Absent/garbage probes still test whether the edge challenge is enforced. Headers x-amzn-waf-action: captcha (405) / challenge (202) are strong edge signals.",
+      "tokenCookiePatterns": [
+        "aws-waf-token"
+      ],
+      "multiUseToken": true
+    },
+    {
+      "id": "geetest",
+      "vendor": "GeeTest v3",
+      "family": "PUZZLE",
+      "scriptPatterns": [
+        "https?://[^\"']*gt\\.js",
+        "https?://[^\"']*geetest\\.com/",
+        "class\\s*=\\s*[\"'][^\"']*\\bgeetest[^\"']*[\"']"
+      ],
+      "siteKeyPatterns": [],
+      "tokenFieldPatterns": [
+        "geetest_challenge",
+        "geetest_validate",
+        "geetest_seccode"
+      ],
+      "testSiteKeys": [],
+      "tokenShape": "TRIPLE",
+      "reportOnly": false,
+      "notes": "Slide-to-fit / image-rotation puzzle v3. Sends a challenge/validate/seccode field triple; the engine mutates all three as one token family.",
+      "tokenFamilies": [
+        [
+          "geetest_challenge",
+          "geetest_validate",
+          "geetest_seccode"
+        ]
+      ],
+      "tokenRegex": "^[A-Za-z0-9_+/=-]{8,}$"
+    },
+    {
+      "id": "geetest-v4",
+      "vendor": "GeeTest v4",
+      "family": "PUZZLE",
+      "scriptPatterns": [
+        "gt4\\.js",
+        "captcha\\.geetest\\.com",
+        "geetest\\.com/.*v4"
+      ],
+      "siteKeyPatterns": [
+        "captcha_id\\s*[:=]\\s*[\"']([^\"']+)[\"']",
+        "captchaId\\s*[:=]\\s*[\"']([^\"']+)[\"']"
+      ],
+      "tokenFieldPatterns": [
+        "captcha_output",
+        "lot_number",
+        "pass_token",
+        "gen_time"
+      ],
+      "tokenHeaderPatterns": [],
+      "tokenCookiePatterns": [],
+      "testSiteKeys": [],
+      "tokenShape": "HEX",
+      "reportOnly": false,
+      "notes": "GeeTest v4: captcha_output/lot_number/pass_token/gen_time plus captcha_id. Server computes sign_token = HMAC-SHA256(captcha key, lot_number); accepts only when status=success, result=success and reason != 'bypass status'.",
+      "tokenFamilies": [
+        [
+          "captcha_output",
+          "lot_number",
+          "pass_token",
+          "gen_time"
+        ]
+      ]
+    },
+    {
+      "id": "self-hosted-image",
+      "vendor": "Self-hosted image CAPTCHA",
+      "family": "SELF_HOSTED_IMAGE",
+      "scriptPatterns": [
+        "<img[^>]+src\\s*=\\s*[\"'][^\"]*securimage",
+        "<img[^>]+src\\s*=\\s*[\"'][^\"]*captcha[^\"']*/?\\.(?:png|jpe?g|gif|svg)",
+        "<img[^>]+src\\s*=\\s*[\"'][^\"]*(?:/|_=)captcha(?:\\.|/|-|_)",
+        "simple-php-captcha",
+        "kaptcha",
+        "svg-captcha",
+        "django-simple-captcha"
+      ],
+      "siteKeyPatterns": [],
+      "tokenFieldPatterns": [
+        "captcha",
+        "captcha_code",
+        "captcha_input",
+        "security_code",
+        "securityimage",
+        "human_verification",
+        "verification_code",
+        "image_captcha",
+        "kaptcha",
+        "captcha_text",
+        "simple_captcha",
+        "gregwar_captcha"
+      ],
+      "testSiteKeys": [],
+      "tokenShape": "FREE_TEXT",
+      "reportOnly": false,
+      "notes": "Server-rendered distorted-image endpoint plus a text answer field, typically validated against a session-stored value."
+    },
+    {
+      "id": "arithmetic",
+      "vendor": "Arithmetic/question challenge",
+      "family": "ARITHMETIC",
+      "scriptPatterns": [
+        ">\\s*\\d+\\s*[+x*\\u00d7\\-]\\s*\\d+\\s*=\\s*<",
+        "what\\(?:'s\\)?\\s+\\d+\\s*[+x*\\u00d7\\-]\\s*\\d+",
+        "sum\\s+of\\s+\\d+\\s+(?:and|\\+)\\s+\\d+"
+      ],
+      "siteKeyPatterns": [],
+      "tokenFieldPatterns": [
+        "captcha_answer",
+        "math_answer",
+        "math_captcha",
+        "quiz_answer",
+        "arith_answer",
+        "human_test"
+      ],
+      "testSiteKeys": [],
+      "tokenShape": "FREE_TEXT",
+      "reportOnly": false,
+      "notes": "Arithmetic or question challenge rendered as text, typically stored server-side in session."
+    },
+    {
+      "id": "datadome",
+      "vendor": "DataDome",
+      "family": "EDGE_INTERSTITIAL",
+      "scriptPatterns": [
+        "https?://js\\.datadome\\.co/",
+        "https?://[^\"']*datadome\\.co/tags\\.js"
+      ],
+      "siteKeyPatterns": [],
+      "tokenFieldPatterns": [],
+      "testSiteKeys": [],
+      "tokenShape": "FREE_TEXT",
+      "reportOnly": true,
+      "notes": "Edge anti-bot with an interstitial challenge and a datadome cookie. No form token to test; fingerprinted and reported so the tester knows the flow's protection is edge-behavioural.",
+      "tokenCookiePatterns": [
+        "datadome"
+      ],
+      "tokenHeaderPatterns": [
+        "x-datadome-clientid"
+      ],
+      "multiUseToken": true
+    },
+    {
+      "id": "behavioural-fingerprintjs",
+      "vendor": "FingerprintJS",
+      "family": "BEHAVIOURAL",
+      "scriptPatterns": [
+        "https?://[^\"']*fingerprint(?:js)?(?:pro)?\\.(?:com|dev|io)/",
+        "https?://[^\"']*fpjs\\.(?:io|com|dev)/"
+      ],
+      "siteKeyPatterns": [],
+      "tokenFieldPatterns": [],
+      "testSiteKeys": [],
+      "tokenShape": "FREE_TEXT",
+      "reportOnly": true,
+      "notes": "Behavioural/device fingerprinting. Largely invisible and cookie/script based; presence is reported so the tester knows which server decision it feeds."
+    },
+    {
+      "id": "behavioural-castle",
+      "vendor": "Castle",
+      "family": "BEHAVIOURAL",
+      "scriptPatterns": [
+        "https?://[^\"']*castle\\.io/",
+        "https?://[^\"']*d2l80zy9be89nv\\.cloudfront\\.net"
+      ],
+      "siteKeyPatterns": [],
+      "tokenFieldPatterns": [
+        "castle_request_token"
+      ],
+      "testSiteKeys": [],
+      "tokenShape": "BASE64ISH",
+      "reportOnly": false,
+      "notes": "Behavioural risk system with a per-request token; the server scores the request through the vendor API."
+    },
+    {
+      "id": "behavioural-sift",
+      "vendor": "Sift",
+      "family": "BEHAVIOURAL",
+      "scriptPatterns": [
+        "https?://cdn\\.sift\\.com/",
+        "https?://[^\"']*sift\\.com/s\\.js"
+      ],
+      "siteKeyPatterns": [],
+      "tokenFieldPatterns": [],
+      "testSiteKeys": [],
+      "tokenShape": "FREE_TEXT",
+      "reportOnly": true,
+      "notes": "Behavioural/device fingerprint beacon. Presence reported only."
+    },
+    {
+      "id": "arkose",
+      "vendor": "Arkose Labs / FunCaptcha",
+      "family": "VENDOR_CHALLENGE",
+      "scriptPatterns": [
+        "arkoselabs\\.com",
+        "funcaptcha\\.com",
+        "arkose_iframe",
+        "fc-token"
+      ],
+      "siteKeyPatterns": [
+        "data-pkey\\s*=\\s*[\"']([^\"']+)[\"']",
+        "public_key\\s*[:=]\\s*[\"']([^\"']+)[\"']"
+      ],
+      "tokenFieldPatterns": [
+        "fc-token",
+        "arkose_token",
+        "funcaptcha_token"
+      ],
+      "tokenHeaderPatterns": [],
+      "tokenCookiePatterns": [],
+      "testSiteKeys": [],
+      "tokenShape": "BASE64ISH",
+      "reportOnly": false,
+      "notes": "Interactive Arkose challenge; token is submitted as fc-token and verified server-side with the Arkose API.",
+      "iframePatterns": [
+        "client-api\\.arkoselabs\\.com",
+        "funcaptcha\\.com/fc/"
+      ],
+      "responseJsonTokenPatterns": [
+        "arkoseToken",
+        "arkose_token"
+      ]
+    },
+    {
+      "id": "perimeterx",
+      "vendor": "HUMAN / PerimeterX",
+      "family": "EDGE_INTERSTITIAL",
+      "scriptPatterns": [
+        "client\\.px-cloud\\.net",
+        "px-captcha",
+        "perimeterx\\.com",
+        "_px3"
+      ],
+      "siteKeyPatterns": [],
+      "tokenFieldPatterns": [
+        "sensor_data",
+        "px_token",
+        "px_captcha_token"
+      ],
+      "tokenHeaderPatterns": [
+        "x-px-cookies",
+        "x-px-authorization"
+      ],
+      "tokenCookiePatterns": [
+        "_px3",
+        "_px2",
+        "_px"
+      ],
+      "testSiteKeys": [],
+      "tokenShape": "BASE64ISH",
+      "reportOnly": true,
+      "notes": "HUMAN/PerimeterX sensor and cookie-based bot defense; report-only because the payload is a behavioural sensor blob, not a form challenge token.",
+      "multiUseToken": true
+    },
+    {
+      "id": "akamai",
+      "vendor": "Akamai Bot Manager",
+      "family": "EDGE_INTERSTITIAL",
+      "scriptPatterns": [
+        "akam/",
+        "bm-verify",
+        "_abck",
+        "ak_bmsc",
+        "akamaihd\\.net"
+      ],
+      "siteKeyPatterns": [],
+      "tokenFieldPatterns": [
+        "bm-verify",
+        "sensor_data"
+      ],
+      "tokenHeaderPatterns": [
+        "x-acf-sensor-data"
+      ],
+      "tokenCookiePatterns": [
+        "_abck",
+        "bm_sz",
+        "ak_bmsc"
+      ],
+      "testSiteKeys": [],
+      "tokenShape": "BASE64ISH",
+      "reportOnly": true,
+      "notes": "Akamai Bot Manager sensor payload and cookies; report-only because verification is behavioural.",
+      "multiUseToken": true
+    },
+    {
+      "id": "imperva",
+      "vendor": "Imperva / Incapsula",
+      "family": "EDGE_INTERSTITIAL",
+      "scriptPatterns": [
+        "_Incapsula_Resource",
+        "reese84",
+        "incap_ses",
+        "visid_incap"
+      ],
+      "siteKeyPatterns": [],
+      "tokenFieldPatterns": [
+        "reese84"
+      ],
+      "tokenHeaderPatterns": [],
+      "tokenCookiePatterns": [
+        "incap_ses_.*",
+        "visid_incap_.*",
+        "reese84"
+      ],
+      "testSiteKeys": [],
+      "tokenShape": "BASE64ISH",
+      "reportOnly": true,
+      "notes": "Imperva/Incapsula cookie and JS challenge; report-only because clearance is cookie/behaviour based.",
+      "multiUseToken": true
+    },
+    {
+      "id": "yandex-smartcaptcha",
+      "vendor": "Yandex SmartCaptcha",
+      "family": "VENDOR_CHALLENGE",
+      "scriptPatterns": [
+        "smartcaptcha\\.yandex",
+        "captcha\\.yandex",
+        "smart-token"
+      ],
+      "siteKeyPatterns": [
+        "data-sitekey\\s*=\\s*[\"']([^\"']+)[\"']",
+        "sitekey\\s*[:=]\\s*[\"']([^\"']+)[\"']"
+      ],
+      "tokenFieldPatterns": [
+        "smart-token",
+        "smart_token"
+      ],
+      "tokenHeaderPatterns": [],
+      "tokenCookiePatterns": [],
+      "testSiteKeys": [],
+      "tokenShape": "BASE64ISH",
+      "reportOnly": false,
+      "notes": "Yandex SmartCaptcha posts smart-token (5 min, one-time, host returned in validation response). Client keys are ysc1_/ysc2_ prefixed. Quickstart samples fail open on HTTP error/timeout, so inspect error paths.",
+      "responseJsonTokenPatterns": [
+        "smartCaptchaToken"
+      ]
+    },
+    {
+      "id": "mcaptcha",
+      "vendor": "mCaptcha",
+      "family": "PROOF_OF_WORK",
+      "scriptPatterns": [
+        "mcaptcha",
+        "@mcaptcha"
+      ],
+      "siteKeyPatterns": [
+        "data-sitekey\\s*=\\s*[\"']([^\"']+)[\"']"
+      ],
+      "tokenFieldPatterns": [
+        "mcaptcha__token",
+        "mcaptcha-token",
+        "mcaptcha_token"
+      ],
+      "tokenHeaderPatterns": [],
+      "tokenCookiePatterns": [],
+      "testSiteKeys": [],
+      "tokenShape": "BASE64ISH",
+      "reportOnly": false,
+      "notes": "Open-source proof-of-work CAPTCHA; solution token verified server-side.",
+      "responseJsonTokenPatterns": [
+        "mcaptchaToken"
+      ]
+    },
+    {
+      "id": "cap",
+      "vendor": "Cap.js",
+      "family": "PROOF_OF_WORK",
+      "scriptPatterns": [
+        "@cap\\.js",
+        "cap\\.js",
+        "cap-widget"
+      ],
+      "siteKeyPatterns": [],
+      "tokenFieldPatterns": [
+        "cap-token",
+        "cap_token"
+      ],
+      "tokenHeaderPatterns": [],
+      "tokenCookiePatterns": [],
+      "testSiteKeys": [],
+      "tokenShape": "BASE64ISH",
+      "reportOnly": false,
+      "notes": "Cap.js proof-of-work challenge; token verified server-side.",
+      "responseJsonTokenPatterns": [
+        "capToken"
+      ]
+    },
+    {
+      "id": "prosopo",
+      "vendor": "Prosopo Procaptcha",
+      "family": "PROOF_OF_WORK",
+      "scriptPatterns": [
+        "prosopo",
+        "procaptcha"
+      ],
+      "siteKeyPatterns": [
+        "data-sitekey\\s*=\\s*[\"']([^\"']+)[\"']"
+      ],
+      "tokenFieldPatterns": [
+        "procaptcha-response",
+        "prosopoToken",
+        "prosopo_token"
+      ],
+      "tokenHeaderPatterns": [],
+      "tokenCookiePatterns": [],
+      "testSiteKeys": [
+        {
+          "key": "5EARALUe4HXQwKo5KanZSGGKqJV4VTaytpezFwv8ZHbZewmh",
+          "behavior": "PASS",
+          "note": "Documented Prosopo Procaptcha always-pass test key."
+        },
+        {
+          "key": "5ETtechmZkn3CUVeJX7Z511oiuiu742aHLm91D5ZZw4fqoAG",
+          "behavior": "BLOCK",
+          "note": "Documented Prosopo Procaptcha always-fail test key."
+        }
+      ],
+      "tokenShape": "BASE64ISH",
+      "reportOnly": false,
+      "notes": "Prosopo proof-of-work/humanity challenge; token verified server-side."
+    },
+    {
+      "id": "anubis",
+      "vendor": "Anubis",
+      "family": "PROOF_OF_WORK",
+      "scriptPatterns": [
+        "anubis",
+        "anubis_challenge",
+        "anubis-widget"
+      ],
+      "siteKeyPatterns": [],
+      "tokenFieldPatterns": [
+        "anubis_token",
+        "anubis-challenge"
+      ],
+      "tokenHeaderPatterns": [],
+      "tokenCookiePatterns": [
+        "techaro.lol-anubis-auth"
+      ],
+      "testSiteKeys": [],
+      "tokenShape": "BASE64ISH",
+      "reportOnly": true,
+      "notes": "Anubis proof-of-work interstitial; report-only because challenge is an edge JS flow without a regular form token.",
+      "multiUseToken": true
+    },
+    {
+      "id": "kasada",
+      "vendor": "Kasada",
+      "family": "BEHAVIOURAL",
+      "scriptPatterns": [
+        "kpsdk",
+        "x-kpsdk",
+        "kasada"
+      ],
+      "siteKeyPatterns": [],
+      "tokenFieldPatterns": [],
+      "tokenHeaderPatterns": [
+        "x-kpsdk-ct",
+        "x-kpsdk-cd"
+      ],
+      "tokenCookiePatterns": [
+        "x-kpsdk-ct",
+        "x-kpsdk-cd"
+      ],
+      "testSiteKeys": [],
+      "tokenShape": "FREE_TEXT",
+      "reportOnly": true,
+      "notes": "Kasada behavioural sensor payload (x-kpsdk headers/cookies); report-only.",
+      "multiUseToken": true
+    }
+  ]
+}

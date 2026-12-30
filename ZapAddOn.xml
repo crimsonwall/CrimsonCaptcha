@@ -1,0 +1,33 @@
+<zapaddon>
+    <name>CrimsonCaptcha</name>
+    <version>0.1.0</version>
+    <status>beta</status>
+    <description>Completeness and correctness testing of anti-automation controls (CAPTCHAs, challenges, honeypots, time-traps).</description>
+    <author>Renico Koen / crimsonwall.com</author>
+    <url>https://github.com/crimsonwall/crimsoncaptcha</url>
+    <helpset>com.crimsonwall.crimsoncaptcha.resources.help.helpset</helpset>
+    <extensions>
+        <extension>com.crimsonwall.crimsoncaptcha.ExtensionCrimsonCaptcha</extension>
+        <extension v="1">
+            <classname>com.crimsonwall.crimsoncaptcha.af.ExtensionCrimsonCaptchaAutomation</classname>
+            <classnames>
+                <allowed>com.crimsonwall.crimsoncaptcha.af</allowed>
+            </classnames>
+            <dependencies>
+                <addons>
+                    <addon>
+                        <id>automation</id>
+                        <version>&gt;= 0.62.0</version>
+                    </addon>
+                </addons>
+            </dependencies>
+        </extension>
+    </extensions>
+    <pscanrules>
+        <pscanrule>com.crimsonwall.crimsoncaptcha.scan.CrimsonCaptchaPassiveScanner</pscanrule>
+    </pscanrules>
+    <ascanrules>
+        <ascanrule>com.crimsonwall.crimsoncaptcha.scan.CaptchaEnforcementScanRule</ascanrule>
+    </ascanrules>
+    <not-before-version>2.17.0</not-before-version>
+</zapaddon>

@@ -1,0 +1,19 @@
+<!DOCTYPE html PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN">
+<html>
+<head><meta http-equiv="Content-Type" content="text/html; charset=UTF-8">
+<title>CrimsonCaptcha Options</title></head>
+<body>
+<h1>Options</h1>
+<ul>
+<li><b>Passive detection</b> &mdash; enable passive cataloguing and optionally restrict it to in-scope targets.</li>
+<li><b>Active tests</b> &mdash; choose which probes run: absent, empty, garbage, replay,
+cross-context, stale, branch, honeypot/time-trap and alternate verb.</li>
+<li><b>Safety and pacing</b> &mdash; maximum requests per action (1&ndash;100), delay between
+probes, stale-token threshold, maximum captured tokens per form, and whether to stop remaining
+probes after a rate-limited response.</li>
+<li><b>Response normalisation</b> &mdash; identity-field regex for branch probes and extra
+body strip regexes (one per line) applied before response comparison.</li>
+<li><b>Vendor catalog</b> &mdash; path to a user <code>detections.json</code> override, with
+<b>Reload / validate catalog</b> to load it and report warnings.</li>
+</ul>
+</body></html>

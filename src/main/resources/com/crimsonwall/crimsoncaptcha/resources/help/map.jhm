@@ -1,0 +1,13 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<!DOCTYPE map
+  PUBLIC "-//Sun Microsystems Inc.//DTD JavaHelp Map Version 1.0//EN"
+         "http://java.sun.com/products/javahelp/map_1_0.dtd">
+
+<map version="1.0">
+  <mapID target="crimsoncaptcha.introduction" url="contents/introduction.html" />
+  <mapID target="crimsoncaptcha.panel" url="contents/panel.html" />
+  <mapID target="crimsoncaptcha.options" url="contents/options.html" />
+  <mapID target="crimsoncaptcha.pscan" url="contents/pscan.html" />
+  <mapID target="crimsoncaptcha.ascan" url="contents/ascan.html" />
+  <mapID target="crimsoncaptcha.findings" url="contents/findings.html" />
+</map>
