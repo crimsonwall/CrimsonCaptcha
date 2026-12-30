@@ -28,6 +28,7 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -46,6 +47,41 @@ public final class EvidenceExporter {
             Pattern.compile(
                     "(?im)^([^:\\r\\n]*(?:cookie|authorization|api[-_]?key|auth[-_]?token"
                             + "|csrf[-_]?token|waf[-_]?token|session)[^:\\r\\n]*\\s*:\\s*).*$");
+
+    /** Names of fields whose values must never leave the tool. */
+    private static final String SECRET_NAME =
+            "(?:pass(?:word|wd|phrase)?|pwd|secret|token|csrf|xsrf|session|sess_?id|(?<![a-z])sid"
+                    + "|(?<![a-z])otp|one[-_]?time|totp|(?<![a-z])mfa|(?<![a-z])pin(?![a-z])"
+                    + "|api[-_]?key|auth|cvv|(?<![a-z])code(?![a-z]))";
+
+    // A name=value pair in a query string or a form body. The lengths have limits.
+    private static final Pattern SECRET_PAIR =
+            Pattern.compile(
+                    "(?i)((?<![^?&;\\s\"'])[^=&?#;\\s\"'<>]{0,80}?"
+                            + SECRET_NAME
+                            + "[^=&?#;\\s\"'<>]{0,80}=)([^&\\s\"'<>#]++)");
+
+    // A JSON member. The possessive loop prevents a deep recursion on long strings.
+    private static final Pattern SECRET_JSON =
+            Pattern.compile(
+                    "(?i)(\"[^\"\\\\]{0,80}?"
+                            + SECRET_NAME
+                            + "[^\"\\\\]{0,80}\"\\s*:\\s*)(\"(?:[^\"\\\\]++|\\\\.)*+\"?|[0-9]+)");
+
+    // A multipart part: the value follows the empty line after the part headers.
+    private static final Pattern SECRET_PART =
+            Pattern.compile(
+                    "(?i)(name=\"[^\"]{0,80}?"
+                            + SECRET_NAME
+                            + "[^\"]{0,80}\"[^\r\n]{0,200}\r?\n(?:[^\r\n]{1,200}\r?\n){0,4}\r?\n)([^\r\n]++)");
+
+    private static final Pattern INPUT_TAG = Pattern.compile("(?i)<input\\b[^<>]{0,1000}>");
+
+    private static final Pattern SECRET_INPUT =
+            Pattern.compile("(?i)name\\s*=\\s*[\"']?[^\"'<>\\s]{0,80}?" + SECRET_NAME);
+
+    private static final Pattern VALUE_ATTRIBUTE =
+            Pattern.compile("(?i)(value\\s*=\\s*)(\"[^\"]*\"|'[^']*'|[^\\s>]+)");
 
     private EvidenceExporter() {}
 
@@ -156,7 +192,7 @@ public final class EvidenceExporter {
                     for (TestOutcome outcome : result.getOutcomes()) {
                         JSONObject oo = new JSONObject();
                         oo.put("test", outcome.getTestType().name());
-                        oo.put("label", outcome.getLabel());
+                        oo.put("label", redactText(outcome.getLabel(), secrets));
                         oo.put("skipped", outcome.isSkipped());
                         if (outcome.isSkipped()) {
                             oo.put("reason", outcome.getSkipReason());
@@ -166,7 +202,7 @@ public final class EvidenceExporter {
                                     outcome.getVerdict() == null
                                             ? ""
                                             : outcome.getVerdict().name());
-                            oo.put("request", outcome.getRequestSummary());
+                            oo.put("request", redactText(outcome.getRequestSummary(), secrets));
                             oo.put("response", outcome.getResponseSummary());
                             oo.put("note", outcome.getNote());
                             oo.put(
@@ -231,7 +267,25 @@ public final class EvidenceExporter {
                                 + "recaptcha_token|recaptchaToken|data\\.recaptcha_token)"
                                 + "[\"']?\\s*[=:]\\s*[\"']?)([^&\"'\\s<>,}]+)",
                         "$1<redacted-token>");
-        return out;
+        out = SECRET_PAIR.matcher(out).replaceAll("$1<redacted>");
+        out = SECRET_JSON.matcher(out).replaceAll("$1\"<redacted>\"");
+        out = SECRET_PART.matcher(out).replaceAll("$1<redacted>");
+        return redactInputs(out);
+    }
+
+    // Masks the value of a secret HTML input, such as a CSRF field.
+    private static String redactInputs(String text) {
+        Matcher tags = INPUT_TAG.matcher(text);
+        StringBuilder out = new StringBuilder();
+        while (tags.find()) {
+            String tag = tags.group();
+            if (SECRET_INPUT.matcher(tag).find()) {
+                tag = VALUE_ATTRIBUTE.matcher(tag).replaceAll("$1\"<redacted>\"");
+            }
+            tags.appendReplacement(out, Matcher.quoteReplacement(tag));
+        }
+        tags.appendTail(out);
+        return out.toString();
     }
 
     private static List<String> tokenValues(TokenStore tokenStore) {
