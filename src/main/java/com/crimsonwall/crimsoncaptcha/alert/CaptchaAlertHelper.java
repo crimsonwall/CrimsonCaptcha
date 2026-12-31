@@ -97,10 +97,10 @@ public class CaptchaAlertHelper {
             }
             extAlert.alertFound(alert, null);
             raised.put(dedupKey, alert.getUri() + "\n" + alert.getName());
-            LOGGER.info("CrimsonCaptcha finding {} on {}", type, record.getActionUrl());
+            LOGGER.info("Crimson Captcha finding {} on {}", type, record.getActionUrl());
             return true;
         } catch (Exception e) {
-            LOGGER.warn("Failed to raise CrimsonCaptcha alert", e);
+            LOGGER.warn("Failed to raise Crimson Captcha alert", e);
             return false;
         }
     }

@@ -373,7 +373,7 @@ public final class SessionStateStore {
         try {
             JSONObject root = new JSONObject(json);
             if (root.optInt("version", 0) != VERSION) {
-                LOGGER.warn("Ignoring CrimsonCaptcha session state with unsupported version");
+                LOGGER.warn("Ignoring Crimson Captcha session state with unsupported version");
                 return snapshot;
             }
             JSONArray recArr = root.optJSONArray("records");
@@ -419,7 +419,7 @@ public final class SessionStateStore {
                 }
             }
         } catch (Exception e) {
-            LOGGER.warn("Could not parse CrimsonCaptcha run bundle: {}", e.getMessage());
+            LOGGER.warn("Could not parse Crimson Captcha run bundle: {}", e.getMessage());
         }
         return snapshot;
     }
@@ -432,7 +432,7 @@ public final class SessionStateStore {
             return parse(Files.readString(file, StandardCharsets.UTF_8));
         } catch (Exception e) {
             LOGGER.warn(
-                    "Could not load CrimsonCaptcha session state from {}: {}",
+                    "Could not load Crimson Captcha session state from {}: {}",
                     file,
                     e.getMessage());
             return new Snapshot();

@@ -206,7 +206,7 @@ public final class CrimsonCaptchaAPI extends ApiImplementor {
                     if (imported < 0) {
                         throw new ApiException(
                                 ApiException.Type.ILLEGAL_PARAMETER,
-                                "state is not a valid CrimsonCaptcha run bundle");
+                                "state is not a valid Crimson Captcha run bundle");
                     }
                     return new ApiResponseElement("importedRecords", String.valueOf(imported));
                 }
@@ -271,7 +271,7 @@ public final class CrimsonCaptchaAPI extends ApiImplementor {
                                 });
         if (!started) {
             throw new ApiException(
-                    ApiException.Type.SCAN_IN_PROGRESS, "A CrimsonCaptcha test run is already in progress");
+                    ApiException.Type.SCAN_IN_PROGRESS, "A Crimson Captcha test run is already in progress");
         }
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("status", "started");

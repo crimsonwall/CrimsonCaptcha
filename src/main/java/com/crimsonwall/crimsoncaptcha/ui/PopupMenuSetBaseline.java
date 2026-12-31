@@ -55,7 +55,7 @@ public class PopupMenuSetBaseline extends PopupMenuItemHistoryReferenceContainer
                 extension.showPanel();
             }
         } catch (Exception e) {
-            LOGGER.warn("Could not set CrimsonCaptcha happy baseline from history menu", e);
+            LOGGER.warn("Could not set Crimson Captcha happy baseline from history menu", e);
         }
     }
 

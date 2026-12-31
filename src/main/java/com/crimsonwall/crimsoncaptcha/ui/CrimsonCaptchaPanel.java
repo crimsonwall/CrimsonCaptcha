@@ -17,6 +17,7 @@
  */
 package com.crimsonwall.crimsoncaptcha.ui;
 
+import org.zaproxy.zap.utils.ZapHtmlLabel;
 import com.crimsonwall.crimsoncaptcha.config.CaptchaConfig;
 import com.crimsonwall.crimsoncaptcha.ExtensionCrimsonCaptcha;
 import com.crimsonwall.crimsoncaptcha.alert.FindingType;
@@ -265,7 +266,9 @@ public final class CrimsonCaptchaPanel extends AbstractPanel {
                         detailPanel);
         outcomesSplit.setResizeWeight(0.45);
 
-        emptyLabel = new JLabel("", SwingConstants.CENTER);
+        // The text is fixed. ZAP shows HTML only in this label type.
+        emptyLabel = new ZapHtmlLabel("");
+        emptyLabel.setHorizontalAlignment(SwingConstants.CENTER);
         emptyLabel.setForeground(COLOR_MUTED);
         JPanel emptyPanel = new JPanel(new BorderLayout());
         emptyPanel.add(emptyLabel, BorderLayout.CENTER);
@@ -474,7 +477,8 @@ public final class CrimsonCaptchaPanel extends AbstractPanel {
                         BorderFactory.createMatteBorder(0, 0, 1, 0, Color.LIGHT_GRAY),
                         BorderFactory.createEmptyBorder(4, 8, 4, 8)));
         introBanner.setBackground(new Color(250, 248, 232));
-        JLabel text = new JLabel(Constant.messages.getString("crimsoncaptcha.panel.intro"));
+        // The text is fixed. ZAP shows HTML only in this label type.
+        JLabel text = new ZapHtmlLabel(Constant.messages.getString("crimsoncaptcha.panel.intro"));
         text.setForeground(new Color(70, 60, 20));
         JButton help = new JButton(Constant.messages.getString("crimsoncaptcha.panel.help"));
         help.addActionListener(e -> showHelp());

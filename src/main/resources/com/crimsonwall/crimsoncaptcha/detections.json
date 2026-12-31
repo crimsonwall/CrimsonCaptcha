@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "notes": "CrimsonCaptcha detection catalog. An updatable data table (not hard-coded logic) so new vendors and field-name drift can be handled without code changes. All patterns are Java regex, applied case-insensitively. scriptPatterns are matched against the full response body (script src, container markup, interstitial text). siteKeyPatterns must capture the site key in group 1. tokenFieldPatterns are matched (case-insensitively, full match) against form field names and JSON body keys. Replace or extend this file via the plugin options to handle vendor drift.",
+  "notes": "Crimson Captcha detection catalog. An updatable data table (not hard-coded logic) so new vendors and field-name drift can be handled without code changes. All patterns are Java regex, applied case-insensitively. scriptPatterns are matched against the full response body (script src, container markup, interstitial text). siteKeyPatterns must capture the site key in group 1. tokenFieldPatterns are matched (case-insensitively, full match) against form field names and JSON body keys. Replace or extend this file via the plugin options to handle vendor drift.",
   "vendors": [
     {
       "id": "recaptcha-v2",

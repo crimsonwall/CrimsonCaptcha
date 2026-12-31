@@ -145,7 +145,7 @@ public class CaptchaConfig {
                 config.load();
             }
         } catch (ConfigurationException e) {
-            LOGGER.warn("Could not load CrimsonCaptcha config, using defaults", e);
+            LOGGER.warn("Could not load Crimson Captcha config, using defaults", e);
         }
         passiveEnabled = config.getBoolean(KEY_PASSIVE_ENABLED, true);
         testAbsent = config.getBoolean(KEY_TEST_ABSENT, true);
@@ -225,7 +225,7 @@ public class CaptchaConfig {
         try {
             config.save();
         } catch (ConfigurationException e) {
-            LOGGER.warn("Could not save CrimsonCaptcha config", e);
+            LOGGER.warn("Could not save Crimson Captcha config", e);
         }
     }
 

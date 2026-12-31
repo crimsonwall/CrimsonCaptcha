@@ -3,10 +3,10 @@
   PUBLIC "-//Sun Microsystems Inc.//DTD JavaHelp Index Version 1.0//EN"
          "http://java.sun.com/products/javahelp/index_1_0.dtd">
 <index version="1.0">
-  <indexitem text="CrimsonCaptcha" target="crimsoncaptcha.introduction"/>
-  <indexitem text="CrimsonCaptcha panel" target="crimsoncaptcha.panel"/>
-  <indexitem text="CrimsonCaptcha options" target="crimsoncaptcha.options"/>
-  <indexitem text="CrimsonCaptcha passive rule" target="crimsoncaptcha.pscan"/>
-  <indexitem text="CrimsonCaptcha active rule" target="crimsoncaptcha.ascan"/>
-  <indexitem text="CrimsonCaptcha findings" target="crimsoncaptcha.findings"/>
+  <indexitem text="Crimson Captcha" target="crimsoncaptcha.introduction"/>
+  <indexitem text="Crimson Captcha panel" target="crimsoncaptcha.panel"/>
+  <indexitem text="Crimson Captcha options" target="crimsoncaptcha.options"/>
+  <indexitem text="Crimson Captcha passive rule" target="crimsoncaptcha.pscan"/>
+  <indexitem text="Crimson Captcha active rule" target="crimsoncaptcha.ascan"/>
+  <indexitem text="Crimson Captcha findings" target="crimsoncaptcha.findings"/>
 </index>

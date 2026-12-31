@@ -1,8 +1,8 @@
-# CrimsonCaptcha
+# Crimson Captcha
 
 **Completeness and correctness testing of anti-automation controls, for authorised assessments.**
 
-![CrimsonCaptcha](https://img.shields.io/badge/version-0.1.1--beta-red)
+![Crimson Captcha](https://img.shields.io/badge/version-0.1.1--beta-red)
 ![ZAP](https://img.shields.io/badge/ZAP-2.17.0%2B-blue)
 ![License](https://img.shields.io/badge/license-Apache%202.0-green)
 
@@ -11,14 +11,14 @@
 ## Overview
 
 CAPTCHAs, challenges, honeypots and time-traps fail in two different ways. The obvious
-way is being solvable. The interesting way — the one CrimsonCaptcha targets — is being
+way is being solvable. The interesting way — the one Crimson Captcha targets — is being
 **incomplete or incorrect**: the widget renders on the login form, but the API endpoint
 two paths over never checks the token. The honeypot field is present in the HTML but the
 server ignores it. The token is verified on first use and accepted again an hour later.
 The challenge guards the login branch but not the password-reset branch of the same
 action.
 
-CrimsonCaptcha is a ZAP add-on that fingerprints which anti-automation control guards
+Crimson Captcha is a ZAP add-on that fingerprints which anti-automation control guards
 each form you browse, then probes whether the server actually enforces it. It does this
 without ever solving a challenge: it removes the token, empties it, replaces it with
 random garbage shaped like the vendor's format, or replays a token your own browser
@@ -26,7 +26,7 @@ already produced, and compares the server's response fingerprint against the kno
 happy and blocked baselines for that form.
 
 **An HTTP status code is not evidence of what the server did.** A 200 can be a rejection
-page; a 302 can be a successful bypass. CrimsonCaptcha therefore never classifies on
+page; a 302 can be a successful bypass. Crimson Captcha therefore never classifies on
 status alone — it fingerprints status class, redirect target class, and a
 volatile-masked hash of the response body, then asks which baseline the test response
 matches.
@@ -103,7 +103,7 @@ browse them — a common leftover from staging deployments.
 - Structural honeypot and time-trap heuristics independent of any vendor: hidden/empty
   fields, CSS/ARIA-hidden inputs, hidden ancestors, textarea/select honeypots and
   epoch-valued timing fields (including CSS-hidden traps)
-- Every browsed form is catalogued silently in the CrimsonCaptcha panel; only
+- Every browsed form is catalogued silently in the Crimson Captcha panel; only
   always-pass test-key deployments raise a passive alert (Medium)
 - Optional scope-only cataloguing: restrict passive detection to in-scope targets
 - Vendor drift handled as data: point the options panel at your own `detections.json`
@@ -146,7 +146,7 @@ expired-time-trap probe for time-trap fields
 
 ### ZAP Automation Framework
 
-When the ZAP Automation Framework add-on is installed, CrimsonCaptcha registers job type
+When the ZAP Automation Framework add-on is installed, Crimson Captcha registers job type
 `crimsoncaptcha` (optional dependency; loaded automatically when available):
 
 ```yaml
@@ -166,7 +166,7 @@ A plan that uses only spider jobs has no proxy baseline, so the default
 is not available at build time.
 
 The job exposes `crimsonCaptchaData` job result data and supports Automation Framework alert
-tests (e.g. `type: alert`, `scanRuleId: 60310`) so CI plans can gate on CrimsonCaptcha findings.
+tests (e.g. `type: alert`, `scanRuleId: 60310`) so CI plans can gate on Crimson Captcha findings.
 
 ### ZAP API (automation)
 
@@ -192,7 +192,7 @@ service as the work panel:
 - **Right-click menu**: History messages that map to a catalogued form, carry a
   detected token field, or are the form page a record was catalogued from — the menu
   item is enabled only for testable messages
-- **Active-scan rule 60310**: "CrimsonCaptcha Enforcement Verification" for scanner
+- **Active-scan rule 60310**: "Crimson Captcha Enforcement Verification" for scanner
   policies
 - JSON export of the catalog and outcomes (schema v2: run/config metadata, baseline history and
   token provenance, redacted request/response headers and bodies, triage state, labels, notes,
@@ -295,7 +295,7 @@ CI runs `spotlessCheck test build`.
 
 ## Configuration
 
-Access via **Tools → Options → CrimsonCaptcha**:
+Access via **Tools → Options → Crimson Captcha**:
 
 - Enable/disable each test variant (absent, empty, garbage, replay, cross-context,
   stale, branch, honeypot, alternate verb)
@@ -320,7 +320,7 @@ is available from ZAP's Help system.
 ## Workflow
 
 1. **Browse** the target through ZAP as you normally would. Forms with anti-automation
-   controls appear in the CrimsonCaptcha panel as you visit them; tokens your browser
+   controls appear in the Crimson Captcha panel as you visit them; tokens your browser
    submits are captured (bounded, deduplicated) for later replay tests.
 2. **Test** a single form, a whole host, or the message under the cursor. Each test
    sends at most `maxRequestsPerAction` requests and records an outcome with the

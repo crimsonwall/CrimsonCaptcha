@@ -5,10 +5,16 @@ All notable changes to CrimsonCaptcha will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## Unreleased
+## [0.1.2] - 2026-12-31
+
+### Changed
+
+- The add-on display name now reads "Crimson Captcha" (a space after "Crimson") everywhere it is shown: menus, tabs, dialogs, help and the options title.
 
 ### Fixed
 
+- The options page fits the options window. The test list has one column.
+- The quick start and empty catalogue texts show as formatted text, not as HTML source.
 - Probes send a correct Content-Length. Probes with a shorter body timed out before.
 - Findings from the panel and the API become ZAP alerts. ZAP rejected them before.
 - A success page that names a CAPTCHA can be the happy baseline.

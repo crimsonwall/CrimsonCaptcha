@@ -34,7 +34,7 @@ if (!hasAutomationAddon) {
 }
 
 zapAddOn {
-    addOnName.set("CrimsonCaptcha")
+    addOnName.set("Crimson Captcha")
     addOnStatus.set(AddOnStatus.BETA)
 
     manifest {

@@ -73,7 +73,7 @@ public class PopupMenuTestForm extends PopupMenuItemHistoryReferenceContainer {
             }
         } catch (Exception e) {
             // Message no longer available or the panel could not be opened.
-            LOGGER.warn("Could not start CrimsonCaptcha test from history menu", e);
+            LOGGER.warn("Could not start Crimson Captcha test from history menu", e);
         }
     }
 

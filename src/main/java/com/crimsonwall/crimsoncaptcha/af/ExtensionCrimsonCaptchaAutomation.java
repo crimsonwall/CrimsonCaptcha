@@ -61,7 +61,7 @@ public class ExtensionCrimsonCaptchaAutomation extends ExtensionAdaptor {
         ExtensionCrimsonCaptcha main =
                 Control.getSingleton().getExtensionLoader().getExtension(ExtensionCrimsonCaptcha.class);
         if (automation == null || main == null) {
-            LOGGER.warn("CrimsonCaptcha automation job is not registered: a needed extension is missing");
+            LOGGER.warn("Crimson Captcha automation job is not registered: a needed extension is missing");
             return;
         }
         job = new CrimsonCaptchaAutomationJob(main);
@@ -81,6 +81,6 @@ public class ExtensionCrimsonCaptchaAutomation extends ExtensionAdaptor {
 
     @Override
     public String getDescription() {
-        return "Automation Framework job for CrimsonCaptcha.";
+        return "Automation Framework job for Crimson Captcha.";
     }
 }

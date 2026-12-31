@@ -256,7 +256,7 @@ public final class TestingService {
                             }
                         }
                     } catch (RuntimeException e) {
-                        LOGGER.warn("CrimsonCaptcha test batch failed", e);
+                        LOGGER.warn("Crimson Captcha test batch failed", e);
                     } finally {
                         lastSummary =
                                 new RunSummary(
@@ -360,7 +360,7 @@ public final class TestingService {
         try {
             findingSink.raise(finding, record, outcome);
         } catch (RuntimeException e) {
-            LOGGER.warn("Failed to raise CrimsonCaptcha finding", e);
+            LOGGER.warn("Failed to raise Crimson Captcha finding", e);
         }
     }
 

@@ -165,12 +165,11 @@ public final class OptionsCaptchaPanel extends AbstractParamPanel {
             testStale, testBranch, testHoneypot, testVerb, testFamilyCorrupt, testCrossSession,
             testDoubleUse
         };
-        int row = 0;
         for (int i = 0; i < boxes.length; i++) {
-            GridBagConstraints c = row(i / 2);
-            c.gridx = i % 2;
-            c.gridwidth = 1;
-            c.weightx = 0.5;
+            // One column. Two columns are wider than the options window.
+            GridBagConstraints c = row(i);
+            c.gridx = 0;
+            c.weightx = 1.0;
             panel.add(boxes[i], c);
         }
         return panel;
@@ -254,7 +253,7 @@ public final class OptionsCaptchaPanel extends AbstractParamPanel {
         c = row(0);
         c.gridx = 1;
         c.weightx = 1.0;
-        identityRegexField = new JTextField(28);
+        identityRegexField = new JTextField(20);
         identityRegexField.setToolTipText(
                 Constant.messages.getString("crimsoncaptcha.options.identityregex.tooltip"));
         panel.add(identityRegexField, c);
@@ -264,14 +263,14 @@ public final class OptionsCaptchaPanel extends AbstractParamPanel {
         c.gridwidth = 2;
         c.weightx = 1.0;
         panel.add(
-                new JLabel(Constant.messages.getString("crimsoncaptcha.options.stripregexes")), c);
+                new WrapText(Constant.messages.getString("crimsoncaptcha.options.stripregexes")), c);
         c = row(2);
         c.gridx = 0;
         c.gridwidth = 2;
         c.weightx = 1.0;
         c.weighty = 1.0;
         c.fill = GridBagConstraints.BOTH;
-        stripRegexArea = new JTextArea(5, 48);
+        stripRegexArea = new JTextArea(5, 30);
         stripRegexArea.setToolTipText(
                 Constant.messages.getString("crimsoncaptcha.options.stripregexes.tooltip"));
         panel.add(new JScrollPane(stripRegexArea), c);
@@ -287,7 +286,7 @@ public final class OptionsCaptchaPanel extends AbstractParamPanel {
         c = row(0);
         c.gridx = 1;
         c.weightx = 1.0;
-        detectionsPathField = new JTextField(30);
+        detectionsPathField = new JTextField(18);
         detectionsPathField.setToolTipText(
                 Constant.messages.getString("crimsoncaptcha.options.detectionspath.tooltip"));
         panel.add(detectionsPathField, c);

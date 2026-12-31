@@ -272,7 +272,7 @@ public final class ExtensionCrimsonCaptcha extends ExtensionAdaptor implements H
             loadSessionState(current.getSessionId());
         }
 
-        LOGGER.info("CrimsonCaptcha extension hooked successfully");
+        LOGGER.info("Crimson Captcha extension hooked successfully");
     }
 
     // --- per-session state persistence ---------------------------------------
@@ -375,7 +375,7 @@ public final class ExtensionCrimsonCaptcha extends ExtensionAdaptor implements H
                             : testingService.snapshotResults();
             SessionStateStore.save(file, getControlStore().all(), getTokenStore(), results);
         } catch (Exception e) {
-            LOGGER.debug("Could not persist CrimsonCaptcha session state", e);
+            LOGGER.debug("Could not persist Crimson Captcha session state", e);
         }
     }
 
@@ -407,12 +407,12 @@ public final class ExtensionCrimsonCaptcha extends ExtensionAdaptor implements H
             }
             if (!snapshot.records.isEmpty() || !snapshot.results.isEmpty()) {
                 LOGGER.info(
-                        "Restored CrimsonCaptcha session state: {} record(s), {} result(s)",
+                        "Restored Crimson Captcha session state: {} record(s), {} result(s)",
                         snapshot.records.size(),
                         snapshot.results.size());
             }
         } catch (Exception e) {
-            LOGGER.warn("Could not restore CrimsonCaptcha session state", e);
+            LOGGER.warn("Could not restore Crimson Captcha session state", e);
         } finally {
             loadingState = false;
         }
@@ -912,7 +912,7 @@ public final class ExtensionCrimsonCaptcha extends ExtensionAdaptor implements H
             }
             return record.getKey();
         } catch (Exception e) {
-            LOGGER.warn("Could not set CrimsonCaptcha happy baseline", e);
+            LOGGER.warn("Could not set Crimson Captcha happy baseline", e);
             return null;
         }
     }

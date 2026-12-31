@@ -117,12 +117,12 @@ public class CrimsonCaptchaAutomationJob extends AutomationJob {
     @Override
     public void runJob(AutomationEnvironment env, AutomationProgress progress) {
         if (extension == null) {
-            progress.error("CrimsonCaptcha extension is not loaded");
+            progress.error("Crimson Captcha extension is not loaded");
             return;
         }
         TestingService service = extension.getTestingService();
         if (service.isRunning()) {
-            progress.error("A CrimsonCaptcha test run is already in progress");
+            progress.error("A Crimson Captcha test run is already in progress");
             return;
         }
         TestPreset preset = parsePreset(parameters.getPreset(), progress);
@@ -164,7 +164,7 @@ public class CrimsonCaptchaAutomationJob extends AutomationJob {
             toRun.add(record);
         }
         if (toRun.isEmpty()) {
-            progress.warn("No eligible CrimsonCaptcha controls to test");
+            progress.warn("No eligible Crimson Captcha controls to test");
             return;
         }
 
@@ -187,7 +187,7 @@ public class CrimsonCaptchaAutomationJob extends AutomationJob {
                             }
                         });
         if (!started) {
-            progress.error("CrimsonCaptcha run could not start (another run is active)");
+            progress.error("Crimson Captcha run could not start (another run is active)");
             return;
         }
         try {
@@ -199,12 +199,12 @@ public class CrimsonCaptchaAutomationJob extends AutomationJob {
         } catch (InterruptedException e) {
             service.cancel();
             Thread.currentThread().interrupt();
-            progress.warn("CrimsonCaptcha run interrupted; cancellation requested");
+            progress.warn("Crimson Captcha run interrupted; cancellation requested");
         }
         TestingService.RunSummary summary = summaryRef.get();
         if (summary != null) {
             progress.info(
-                    "CrimsonCaptcha: "
+                    "Crimson Captcha: "
                             + summary.getRecordsCompleted()
                             + " control(s), "
                             + summary.getRequestsSent()
@@ -271,7 +271,7 @@ public class CrimsonCaptchaAutomationJob extends AutomationJob {
 
     @Override
     public String getSummary() {
-        return "CrimsonCaptcha enforcement verification";
+        return "Crimson Captcha enforcement verification";
     }
 
     @Override
