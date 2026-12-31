@@ -419,7 +419,7 @@ public class CrimsonCaptchaPassiveScanner extends PluginPassiveScanner {
             String baseUrl) {
         String host = ControlStore.hostOf(baseUrl);
         String dedupKey = host + "|" + hit.siteKey;
-        if (!ext.getRaisedTestKeys().add(dedupKey)) {
+        if (!ext.addTestKey(dedupKey, baseUrl)) {
             return;
         }
         newAlert()

@@ -79,13 +79,17 @@ public final class ResponseComparator {
 
     // Each marker is a phrase of a block page. A success page can name a CAPTCHA, for example
     // "CAPTCHA accepted", so a vendor name alone is not a marker.
+    // The word "captcha" also has the spellings reCAPTCHA and hCaptcha.
     static final Pattern CHALLENGE_MARKERS =
             Pattern.compile(
                     "(?i)(are you a robot|verify (?:that )?you are (?:a )?human"
                             + "|verification (?:failed|required)"
-                            + "|captcha (?:(?:is|was) )?(?:required|failed|invalid|incorrect|wrong|missing|expired)"
-                            + "|(?:invalid|incorrect|wrong|missing) captcha"
-                            + "|(?:complete|solve|enter) the (?:captcha|challenge)"
+                            + "|(?:re|h)?captcha (?:(?:token|response) )?(?:(?:is|was) )?"
+                            + "(?:required|failed|invalid|incorrect|wrong|missing|expired)"
+                            + "|(?:re|h)?captcha (?:validation|verification|check) (?:has )?"
+                            + "(?:failed|unsuccessful)"
+                            + "|(?:invalid|incorrect|wrong|missing) (?:re|h)?captcha"
+                            + "|(?:complete|solve|enter) the (?:(?:re|h)?captcha|challenge)"
                             + "|prove (?:that )?you(?:'re| are) (?:a )?human"
                             + "|challenge (?:failed|required)|checking your browser|just a moment"
                             + "|too many (?:requests|attempts)"
@@ -134,6 +138,7 @@ public final class ResponseComparator {
 
     // Removes the raw, URL-encoded and HTML-escaped forms of a sent value.
     // Only a whole word is removed. A short value can be part of other words.
+    // A percent escape or a JSON escape before the value also ends a word.
     private static String stripEcho(String text, String value) {
         String encoded = URLEncoder.encode(value, StandardCharsets.UTF_8);
         String escaped =
@@ -154,7 +159,8 @@ public final class ResponseComparator {
                 }) {
             out =
                     Pattern.compile(
-                                    "(?<![\\p{L}\\p{N}_])"
+                                    "(?:(?<![\\p{L}\\p{N}_])|(?<=%[0-9A-Fa-f]{2})"
+                                            + "|(?<=\\\\[bfnrt])|(?<=\\\\u[0-9A-Fa-f]{4}))"
                                             + Pattern.quote(form)
                                             + "(?![\\p{L}\\p{N}_])")
                             .matcher(out)

@@ -20,7 +20,6 @@ package com.crimsonwall.crimsoncaptcha.alert;
 import com.crimsonwall.crimsoncaptcha.catalog.FormControlRecord;
 import com.crimsonwall.crimsoncaptcha.test.TestOutcome;
 import java.util.Map;
-import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
@@ -42,7 +41,8 @@ public class CaptchaAlertHelper {
 
     private static final int MAX_EVIDENCE = 200;
 
-    private final Set<String> raised = ConcurrentHashMap.newKeySet();
+    // Each raised finding, with the address and name of its alert.
+    private final Map<String, String> raised = new ConcurrentHashMap<>();
 
     /**
      * Raises an alert for a finding on a catalogued form.
@@ -58,7 +58,7 @@ public class CaptchaAlertHelper {
             return false;
         }
         String dedupKey = type.name() + "|" + record.getKey();
-        if (raised.contains(dedupKey)) {
+        if (raised.containsKey(dedupKey)) {
             return false;
         }
 
@@ -96,7 +96,7 @@ public class CaptchaAlertHelper {
                 alert.setSourceHistoryId(record.getSourceHistoryId());
             }
             extAlert.alertFound(alert, null);
-            raised.add(dedupKey);
+            raised.put(dedupKey, alert.getUri() + "\n" + alert.getName());
             LOGGER.info("CrimsonCaptcha finding {} on {}", type, record.getActionUrl());
             return true;
         } catch (Exception e) {
@@ -160,7 +160,12 @@ public class CaptchaAlertHelper {
         return evidence.length() > MAX_EVIDENCE ? evidence.substring(0, MAX_EVIDENCE) : evidence;
     }
 
-    /** Clears de-duplication state (session change). */
+    /** Forgets the finding of a deleted alert, so a new test can raise it again. */
+    public void forget(String uri, String name) {
+        raised.values().remove(uri + "\n" + name);
+    }
+
+    /** Clears de-duplication state (session change or deletion of all alerts). */
     public void clearDedup() {
         raised.clear();
     }

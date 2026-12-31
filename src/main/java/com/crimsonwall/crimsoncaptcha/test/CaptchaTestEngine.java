@@ -116,6 +116,18 @@ public final class CaptchaTestEngine {
         return CSRF_FIELD_NAME.matcher(name).find();
     }
 
+    /** True for the name of a request header that carries an anti-CSRF value. */
+    public static boolean isCsrfHeader(String name) {
+        return CSRF_HEADER_NAME.matcher(name).find();
+    }
+
+    private static final Pattern CSRF_HEADER_NAME =
+            Pattern.compile("(?i)(csrf|xsrf|anti[_-]?forgery|requestverificationtoken)");
+
+    // A 403 reply with one of these words is a reply of the control, not of a firewall.
+    private static final Pattern NAMES_CONTROL =
+            Pattern.compile("(?i)(captcha|challenge|turnstile|robot|human|verification)");
+
     /** Field names whose values are anti-CSRF (not anti-automation) and must be refreshed, not probed. */
     private static final Pattern CSRF_FIELD_NAME =
             Pattern.compile(
@@ -156,6 +168,9 @@ public final class CaptchaTestEngine {
 
     /** Tests of this run that got a reply which is not throttled and not an auth loss. */
     private final Set<TestType> answered = new java.util.HashSet<>();
+
+    /** Tests of this run with a reply that cannot show that a gap is gone. */
+    private final Set<TestType> noProof = new java.util.HashSet<>();
 
     /** Response of the absent-token probe. The branch test compares against it. */
     private HttpMessage absentResponse;
@@ -232,6 +247,7 @@ public final class CaptchaTestEngine {
         runThrottled = false;
         absentResponse = null;
         answered.clear();
+        noProof.clear();
         runWarning = "";
         oneTimeFieldPresent = false;
         replaysUsedToken = false;
@@ -423,6 +439,10 @@ public final class CaptchaTestEngine {
                 result.retain(earlier);
             }
         }
+        // A confirmed finding shows that the gap is not fixed.
+        if (record.getTriageStatus() == TriageStatus.FIXED && !result.getFindings().isEmpty()) {
+            record.setTriageStatus(TriageStatus.OPEN);
+        }
         record.setPreviousLastTestSummary(record.getLastTestSummary());
         record.setPreviousFindings(record.getFindings());
         record.setLastTested(System.currentTimeMillis());
@@ -473,7 +493,10 @@ public final class CaptchaTestEngine {
     }
 
     // Double use is clear only after the second replay, or when the first one is rejected.
-    private static boolean doubleUseAnswered(TestRunResult result) {
+    private boolean doubleUseAnswered(TestRunResult result) {
+        if (noProof.contains(TestType.TOKEN_DOUBLE_USE)) {
+            return false;
+        }
         for (TestOutcome o : result.getOutcomes()) {
             if (o.getTestType() != TestType.TOKEN_DOUBLE_USE || o.isSkipped()) {
                 continue;
@@ -525,7 +548,10 @@ public final class CaptchaTestEngine {
         }
     }
 
-    private static boolean conclusive(TestRunResult result, TestType type) {
+    private boolean conclusive(TestRunResult result, TestType type) {
+        if (noProof.contains(type)) {
+            return false;
+        }
         for (TestOutcome o : result.getOutcomes()) {
             if (o.getTestType() != type || o.isSkipped() || o.getVerdict() == null) {
                 continue;
@@ -1619,8 +1645,14 @@ public final class CaptchaTestEngine {
             }
         }
         boolean authLoss = !rateLimited && looksLikeAuthLoss(probe, fp);
+        // A server error or a firewall block proves nothing about an earlier finding.
+        if (isUnexplainedError(probe, happy)) {
+            noProof.add(type);
+        }
         if (!rateLimited && !authLoss) {
-            answered.add(type);
+            if (!noProof.contains(type)) {
+                answered.add(type);
+            }
             // The branch test reuses this response. A throttled reply must not be reused.
             if (absentBaseline) {
                 absentResponse = probe;
@@ -1741,6 +1773,19 @@ public final class CaptchaTestEngine {
             result.putProbe(finding, probe);
         }
         return new ProbeResult(fp, outcome, rateLimited, authLoss);
+    }
+
+    // True for a 5xx reply, or a 403 reply that does not name the control.
+    // A 403 that the happy page also gives is a normal reply.
+    private static boolean isUnexplainedError(HttpMessage probe, ResponseFingerprint happy) {
+        int status = statusCodeOf(probe);
+        if (status >= 500) {
+            return true;
+        }
+        if (status != 403 || (happy != null && happy.getStatusClass() == 4)) {
+            return false;
+        }
+        return !NAMES_CONTROL.matcher(VisibleText.of(probe.getResponseBody().toString())).find();
     }
 
     private boolean isMultiUseVendorToken(FormControlRecord record) {

@@ -127,4 +127,57 @@ class SessionStateSafetyTest {
         SessionStateStore.save(file, List.of(record), new TokenStore(3), Map.of());
         assertFalse(SessionStateStore.load(file).records.get(0).isNeedsCapture());
     }
+
+    @Test
+    void usualWordsAndVendorTokensDoNotDropTheTemplate(@TempDir Path dir) throws Exception {
+        String[][] samples = {
+            {"recaptcha-v2", "author=crimson&passengers=2"},
+            {"geetest-v4", "user=crimson&pass_token=CW-gt&lot_number=CW-lot"}
+        };
+        for (String[] sample : samples) {
+            FormControlRecord record = record();
+            record.setVendorId(sample[0]);
+            record.setRequestTemplate(template("", sample[1]));
+            record.setFields(
+                    com.crimsonwall.crimsoncaptcha.test.RequestMutator.parseQuery(sample[1]));
+            Path file = dir.resolve("session-6.json");
+            SessionStateStore.save(file, List.of(record), new TokenStore(3), Map.of());
+            assertFalse(SessionStateStore.load(file).records.get(0).isNeedsCapture(), sample[1]);
+        }
+    }
+
+    @Test
+    void longerCredentialNamesStillDropTheTemplate(@TempDir Path dir) throws Exception {
+        for (String body :
+                new String[] {
+                    "userpassword=CW-secret-1",
+                    "authorization=CW-secret-1",
+                    "passenger_password=CW-secret-1",
+                    "oauthtoken=CW-secret-1"
+                }) {
+            FormControlRecord record = record();
+            record.setRequestTemplate(template("", body));
+            record.setFields(com.crimsonwall.crimsoncaptcha.test.RequestMutator.parseQuery(body));
+            Path file = dir.resolve("session-7.json");
+            SessionStateStore.save(file, List.of(record), new TokenStore(3), Map.of());
+            assertFalse(Files.readString(file).contains("CW-secret-1"), body);
+        }
+    }
+
+    @Test
+    void theCurrentFileKeepsItsTokens(@TempDir Path dir) throws Exception {
+        FormControlRecord record = record();
+        TokenStore tokens = new TokenStore(3);
+        tokens.restore(
+                new CapturedToken(
+                        "CW-token-value", record.getKey(), 1L, 0, new LinkedHashMap<>()));
+        Path current = dir.resolve("session-1.json");
+        SessionStateStore.save(current, List.of(record), tokens, Map.of());
+        Files.setLastModifiedTime(current, FileTime.fromMillis(1000L));
+        Files.writeString(dir.resolve("session-2.json"), "{\"version\":1}");
+
+        SessionStateStore.pruneOldSessions(dir, 1, current);
+
+        assertFalse(SessionStateStore.load(current).tokens.isEmpty());
+    }
 }

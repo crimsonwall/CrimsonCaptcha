@@ -17,6 +17,11 @@
  */
 package com.crimsonwall.crimsoncaptcha;
 
+import com.crimsonwall.crimsoncaptcha.alert.FindingType;
+import org.zaproxy.zap.ZAP;
+import org.zaproxy.zap.eventBus.Event;
+import org.zaproxy.zap.eventBus.EventConsumer;
+import org.zaproxy.zap.extension.alert.AlertEventPublisher;
 import com.crimsonwall.crimsoncaptcha.alert.CaptchaAlertHelper;
 import com.crimsonwall.crimsoncaptcha.api.CrimsonCaptchaAPI;
 import com.crimsonwall.crimsoncaptcha.catalog.ControlStore;
@@ -147,9 +152,57 @@ public final class ExtensionCrimsonCaptcha extends ExtensionAdaptor implements H
     /** Test-key alerts already raised. The passive rule is copied for each message. */
     private final Set<String> raisedTestKeys = ConcurrentHashMap.newKeySet();
 
+    // The alert address of each reported test key. A deleted alert removes its key.
+    private final Map<String, String> testKeyUris = new ConcurrentHashMap<>();
+
+    private final EventConsumer alertConsumer = this::alertEvent;
+
+    /**
+     * Records a test key before its alert is raised.
+     *
+     * @return {@code false} when this session already has the alert
+     */
+    public boolean addTestKey(String key, String uri) {
+        if (!raisedTestKeys.add(key)) {
+            return false;
+        }
+        testKeyUris.put(key, uri);
+        return true;
+    }
+
+    // Forgets a reported finding when the user deletes its alert. The add-on can then raise it again.
+    private void alertEvent(Event event) {
+        String type = event.getEventType();
+        if (AlertEventPublisher.ALL_ALERTS_REMOVED_EVENT.equals(type)) {
+            raisedTestKeys.clear();
+            testKeyUris.clear();
+            getAlertHelper().clearDedup();
+        } else if (AlertEventPublisher.ALERT_REMOVED_EVENT.equals(type)) {
+            Map<String, String> alert = event.getParameters();
+            String pluginId = alert.get(AlertEventPublisher.PLUGIN_ID);
+            String uri = alert.get(AlertEventPublisher.URI);
+            if (String.valueOf(FindingType.TEST_KEY.pluginId()).equals(pluginId)) {
+                testKeyUris.forEach(
+                        (key, keyUri) -> {
+                            if (keyUri.equals(uri)) {
+                                raisedTestKeys.remove(key);
+                                testKeyUris.remove(key);
+                            }
+                        });
+            }
+            if (String.valueOf(FindingType.ACTIVE_PLUGIN_ID).equals(pluginId)) {
+                getAlertHelper().forget(uri, alert.get(AlertEventPublisher.NAME));
+            }
+        }
+    }
+
     public Set<String> getRaisedTestKeys() {
         return raisedTestKeys;
     }
+
+    // The path of a login page. The query is not part of the match.
+    private static final java.util.regex.Pattern LOGIN_LOCATION =
+            java.util.regex.Pattern.compile("(?i)^[^?#]*(?:log-?in|sign-?in|/auth(?![a-z]))");
 
     public ExtensionCrimsonCaptcha() {
         super(NAME);
@@ -167,6 +220,9 @@ public final class ExtensionCrimsonCaptcha extends ExtensionAdaptor implements H
         // The passive and active rules are registered through the add-on manifest
         // (pscanrules/ascanrules); ZAP loads them with the extension resolved lazily.
         extensionHook.addHttpSenderListener(this);
+        ZAP.getEventBus()
+                .registerConsumer(
+                        alertConsumer, AlertEventPublisher.getPublisher().getPublisherName());
         optionsParam = new CaptchaOptionsParam(getCaptchaConfig());
         extensionHook.addOptionsParamSet(optionsParam);
         CrimsonCaptchaAPI api = new CrimsonCaptchaAPI(this);
@@ -237,6 +293,7 @@ public final class ExtensionCrimsonCaptcha extends ExtensionAdaptor implements H
             getTokenStore().archiveCurrentSession();
             getAlertHelper().clearDedup();
             raisedTestKeys.clear();
+            testKeyUris.clear();
             getControlStore().clear();
             activeSessionId = newId;
         } finally {
@@ -333,7 +390,8 @@ public final class ExtensionCrimsonCaptcha extends ExtensionAdaptor implements H
         loadingState = true;
         try {
             // Remove tokens from old session files. Saved tester data stays.
-            SessionStateStore.pruneOldSessions(file.getParent(), 20);
+            // Do not clean the file of the session that opens now.
+            SessionStateStore.pruneOldSessions(file.getParent(), 20, file);
             SessionStateStore.Snapshot snapshot = SessionStateStore.load(file);
             for (FormControlRecord record : snapshot.records) {
                 getControlStore().upsert(record);
@@ -570,13 +628,24 @@ public final class ExtensionCrimsonCaptcha extends ExtensionAdaptor implements H
             boolean accepted =
                     BaselineHeuristics.looksSuccessful(msg, fp)
                             && !BaselineHeuristics.showsFormAgain(msg, record);
+            // A redirect to a login page shows an expired session.
+            // The same redirect in the baseline is the normal success reply.
+            boolean lostLogin = isLoginRedirect(msg) && !fp.equals(record.getHappyFingerprint());
             // The manual template must use the current login, not the old one.
-            if (manual
-                    && record.getRequestTemplate() != null
-                    && (accepted || fp.equals(record.getHappyFingerprint()))) {
-                record.setRequestTemplate(
-                        withSessionValues(record.getRequestTemplate(), pending.template));
-                getControlStore().refresh();
+            if (manual && !lostLogin) {
+                if (record.getRequestTemplate() != null) {
+                    if (accepted || fp.equals(record.getHappyFingerprint())) {
+                        record.setRequestTemplate(
+                                withSessionValues(record.getRequestTemplate(), pending.template));
+                        getControlStore().refresh();
+                    }
+                } else if (fp.equals(record.getHappyFingerprint())) {
+                    // The saved state had no template. This reply is equal to the manual baseline.
+                    record.setFields(pending.fields);
+                    record.setBodyType(pending.bodyType);
+                    record.setRequestTemplate(pending.template);
+                    getControlStore().refresh();
+                }
             }
             if (!accepted) {
                 LOGGER.debug(
@@ -586,7 +655,7 @@ public final class ExtensionCrimsonCaptcha extends ExtensionAdaptor implements H
             }
             // A confirmed happy path: adopt the baseline and only now trust captured tokens.
             // A manual baseline and its template are the choice of the tester. Keep them.
-            if (!manual || record.getRequestTemplate() == null) {
+            if (!manual || (record.getRequestTemplate() == null && !lostLogin)) {
                 record.setFields(pending.fields);
                 record.setBodyType(pending.bodyType);
                 record.setRequestTemplate(pending.template);
@@ -612,13 +681,27 @@ public final class ExtensionCrimsonCaptcha extends ExtensionAdaptor implements H
         }
     }
 
-    // Copies the login headers and CSRF fields of a later request into a copy of the template.
+    // True when the reply redirects to a login page.
+    private static boolean isLoginRedirect(HttpMessage msg) {
+        String location = msg.getResponseHeader().getHeader("Location");
+        return location != null && LOGIN_LOCATION.matcher(location).find();
+    }
+
+    // Copies the login headers and CSRF values of a later request into a copy of the template.
     private static HttpMessage withSessionValues(HttpMessage template, HttpMessage latest) {
         HttpMessage copy = template.cloneRequest();
         for (String header : new String[] {"Cookie", "Authorization"}) {
             String value = latest.getRequestHeader().getHeader(header);
             if (value != null) {
                 copy.getRequestHeader().setHeader(header, value);
+            }
+        }
+        // Copy only the CSRF headers that the template already has.
+        for (org.parosproxy.paros.network.HttpHeaderField h :
+                template.getRequestHeader().getHeaders()) {
+            String value = latest.getRequestHeader().getHeader(h.getName());
+            if (value != null && CaptchaTestEngine.isCsrfHeader(h.getName())) {
+                copy.getRequestHeader().setHeader(h.getName(), value);
             }
         }
         List<String> names = RequestMutator.fieldNames(copy);
@@ -999,6 +1082,9 @@ public final class ExtensionCrimsonCaptcha extends ExtensionAdaptor implements H
 
     @Override
     public void unload() {
+        ZAP.getEventBus()
+                .unregisterConsumer(
+                        alertConsumer, AlertEventPublisher.getPublisher().getPublisherName());
         saveSessionStateNow();
         stateSaveTimer.cancel();
         TestingService service = testingService;

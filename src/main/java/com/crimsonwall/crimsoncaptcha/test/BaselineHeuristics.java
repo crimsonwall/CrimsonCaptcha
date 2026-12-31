@@ -37,12 +37,12 @@ public final class BaselineHeuristics {
     /** Visible failure markers that must never be mistaken for a successful submission. */
     private static final Pattern FAILURE_MARKERS =
             Pattern.compile(
-                    "(?i)(invalid (?:username|password|credentials|login|token|captcha)"
-                            + "|incorrect (?:username|password|credentials|token|captcha)"
+                    "(?i)(invalid (?:username|password|credentials|login|token|(?:re|h)?captcha)"
+                            + "|incorrect (?:username|password|credentials|token|(?:re|h)?captcha)"
                             + "|wrong (?:username|password|credentials)"
                             + "|login failed|authentication failed|bad credentials"
                             + "|access denied|unauthorized|session expired|token expired"
-                            + "|captcha (?:required|failed)|verification failed"
+                            + "|(?:re|h)?captcha (?:required|failed)|verification failed"
                             + "|already (?:registered|taken|in use|exists)"
                             + "|please (?:try again|prove|tick|correct the)"
                             + "|(?:field|e-?mail|name|username|password) is (?:required|invalid))");

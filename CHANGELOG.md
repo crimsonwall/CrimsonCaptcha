@@ -23,6 +23,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A manual baseline gets the cookies and CSRF fields of later successful submits.
 - A later skip reason replaces an earlier one. Double use needs both replays to clear.
 - Site keys keep URL query characters.
+- Rejection texts that say reCAPTCHA or hCaptcha are not adopted as a happy baseline.
+- The branch test removes an echoed identity that follows a URL or JSON escape.
+- A 5xx reply, or a 403 reply that does not name the control, keeps an earlier finding.
+- A confirmed finding changes the triage status `FIXED` to `OPEN`.
+- A manual baseline also gets new CSRF headers. A login redirect does not change it.
+- A submit restores the manual template that the state file did not keep.
+- Words such as `author` or `passengers`, and vendor token fields, do not drop a saved template.
+- Cleanup does not remove tokens of the session that opens.
+- A deleted alert can be raised again in the same session.
 
 ## [0.1.1] - 2026-12-30
 

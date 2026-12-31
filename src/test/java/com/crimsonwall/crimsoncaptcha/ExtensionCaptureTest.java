@@ -18,11 +18,13 @@
 package com.crimsonwall.crimsoncaptcha;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.crimsonwall.crimsoncaptcha.catalog.ControlFamily;
 import com.crimsonwall.crimsoncaptcha.catalog.FormControlRecord;
+import com.crimsonwall.crimsoncaptcha.test.ResponseComparator;
 import com.crimsonwall.crimsoncaptcha.test.ResponseFingerprint;
 import java.util.List;
 import org.junit.jupiter.api.Test;
@@ -119,5 +121,67 @@ class ExtensionCaptureTest {
         assertEquals(1, ext.getControlStore().size());
         ext.switchSession(102L);
         assertEquals(0, ext.getControlStore().size());
+    }
+
+    private static FormControlRecord manualRecord(FormControlRecord record, String body)
+            throws Exception {
+        HttpMessage reply = request("CW-x", "CW-1", "");
+        reply.setResponseHeader(
+                new HttpResponseHeader("HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n"));
+        reply.getResponseBody().setBody(body);
+        record.recordBaseline(
+                new ResponseComparator(List.of()).fingerprint(reply),
+                FormControlRecord.BaselineSource.MANUAL,
+                1L,
+                0);
+        return record;
+    }
+
+    @Test
+    void aManualTemplateGetsTheNewCsrfHeader() throws Exception {
+        FormControlRecord record = manualRecord(record(), "<p>Welcome</p>");
+        record.setRequestTemplate(
+                request(
+                        "CW-old",
+                        "CW-1",
+                        "\r\nX-CSRF-Token: CW-csrf-old\r\nX-XSRF-TOKEN: CW-xsrf-old"));
+
+        proxy(
+                request(
+                        "CW-new",
+                        "CW-2",
+                        "\r\nX-CSRF-Token: CW-csrf-new\r\nX-XSRF-TOKEN: CW-xsrf-new"
+                                + "\r\nX-Crimson-Csrf: CW-extra"),
+                "<p>Welcome</p>");
+
+        HttpRequestHeader header = record.getRequestTemplate().getRequestHeader();
+        assertEquals("CW-csrf-new", header.getHeader("X-CSRF-Token"));
+        assertEquals("CW-xsrf-new", header.getHeader("X-XSRF-TOKEN"));
+        assertNull(header.getHeader("X-Crimson-Csrf"));
+    }
+
+    @Test
+    void aSubmitRestoresTheRemovedManualTemplate() throws Exception {
+        String again = "<form method=post action=/login><div class=g-recaptcha></div></form>";
+        FormControlRecord record = manualRecord(record(), again);
+
+        proxy(request("CW-new", "CW-2", ""), again);
+
+        assertNotNull(record.getRequestTemplate());
+    }
+
+    @Test
+    void aLoginRedirectDoesNotChangeTheManualTemplate() throws Exception {
+        FormControlRecord record = manualRecord(record(), "<p>Welcome</p>");
+        record.setRequestTemplate(request("CW-old", "CW-1", ""));
+        HttpMessage msg = request("CW-out", "CW-2", "");
+        ext.onHttpRequestSend(msg, HttpSender.PROXY_INITIATOR, null);
+        msg.setResponseHeader(
+                new HttpResponseHeader("HTTP/1.1 302 Found\r\nLocation: /login?next=a\r\n"));
+        ext.onHttpResponseReceive(msg, HttpSender.PROXY_INITIATOR, null);
+
+        assertEquals(
+                "session=CW-old",
+                record.getRequestTemplate().getRequestHeader().getHeader("Cookie"));
     }
 }

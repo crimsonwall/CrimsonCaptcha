@@ -222,8 +222,20 @@ findings are raised under registered plugin `60310` with a per-type alert refere
 A response that shows the submitted form again is not adopted automatically. Set the
 baseline by hand if that page means success.
 
+The add-on raises each alert one time in a session. It raises the alert again after you delete
+it, or in a new session. Browse the page or run the test again.
+
 To remove an old finding, set its triage status to `FIXED` (API `setTriage`). Then test the
-control again. The finding stays if the test confirms it or gets no usable reply.
+control again. The finding stays if the test confirms it or gets no usable reply. A 5xx reply
+is not usable. A 403 reply is usable only if it names the control, for example `CAPTCHA`. These
+replies also keep a finding that does not have the status `FIXED`. A confirmed finding changes
+the status from `FIXED` to `OPEN`.
+
+The cross-context test replays the newest captured token of another form on the same host. The
+finding belongs to the form that accepts the token.
+
+A manual baseline takes the cookies and CSRF values of your later submits. A redirect to a login
+page does not change them, unless the baseline has the same redirect.
 
 The automatic state file omits credentials. After a restart, submit such a form again. Old
 session files keep their data. Only empty files and old captured tokens are removed.

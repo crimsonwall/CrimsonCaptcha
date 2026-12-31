@@ -17,6 +17,8 @@
  */
 package com.crimsonwall.crimsoncaptcha.state;
 
+import com.crimsonwall.crimsoncaptcha.catalog.VendorDefinition;
+import com.crimsonwall.crimsoncaptcha.catalog.DetectionCatalog;
 import com.crimsonwall.crimsoncaptcha.alert.FindingType;
 import com.crimsonwall.crimsoncaptcha.catalog.ControlFamily;
 import com.crimsonwall.crimsoncaptcha.catalog.FormControlRecord;
@@ -38,6 +40,7 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.Set;
 import org.apache.logging.log4j.LogManager;
@@ -63,6 +66,18 @@ public final class SessionStateStore {
         public final List<FormControlRecord> records = new ArrayList<>();
         public final List<CapturedToken> tokens = new ArrayList<>();
         public final Map<String, TestRunResult> results = new LinkedHashMap<>();
+    }
+
+    // "author" and "passenger" contain "auth" and "pass". "authorization" still matches.
+    private static final Pattern BENIGN_WORD =
+            Pattern.compile("(?i)(author(?![iz])|passengers?|passage|compass|bypass)");
+
+    // One field name inside a header or a body.
+    private static final Pattern WORD = Pattern.compile("[A-Za-z0-9_-]+");
+
+    // Loads the bundled vendor table one time.
+    private static final class BundledCatalog {
+        private static final DetectionCatalog INSTANCE = DetectionCatalog.loadDefault();
     }
 
     private static final Pattern PASSWORD_NAME =
@@ -156,6 +171,11 @@ public final class SessionStateStore {
      * @param keep the number of newest files to keep unchanged (at least 1)
      */
     public static void pruneOldSessions(Path dir, int keep) {
+        pruneOldSessions(dir, keep, null);
+    }
+
+    /** Cleans old state files, but never the file {@code current}. */
+    public static void pruneOldSessions(Path dir, int keep, Path current) {
         if (dir == null || !Files.isDirectory(dir)) {
             return;
         }
@@ -172,7 +192,9 @@ public final class SessionStateStore {
         // Sort by last change time. The oldest files come first.
         files.sort(java.util.Comparator.comparingLong(SessionStateStore::lastModified));
         for (int i = 0; i < files.size() - limit; i++) {
-            pruneFile(files.get(i));
+            if (!files.get(i).equals(current)) {
+                pruneFile(files.get(i));
+            }
         }
     }
 
@@ -225,10 +247,12 @@ public final class SessionStateStore {
             boolean removed = false;
             String tokenField = record.optString("tokenField");
             String tokenHeader = record.optString("tokenHeader");
+            VendorDefinition vendor =
+                    BundledCatalog.INSTANCE.byId(record.optString("vendorId")).orElse(null);
             JSONObject fields = record.optJSONObject("fields");
             if (fields != null) {
                 for (String name : fields.keySet().toArray(new String[0])) {
-                    if (isCredentialField(name, tokenField) && !fields.optString(name).isEmpty()) {
+                    if (isCredentialField(name, tokenField, vendor) && !fields.optString(name).isEmpty()) {
                         fields.put(name, "");
                         removed = true;
                     }
@@ -240,9 +264,9 @@ public final class SessionStateStore {
                 String body = template.optString("body");
                 if (removed
                         || CREDENTIAL_HEADER.matcher(header).find()
-                        || PASSWORD_NAME.matcher(body).find()
-                        || PASSWORD_NAME.matcher(header).find()
-                        || holdsCredential(header, body, tokenField, tokenHeader)) {
+                        || PASSWORD_NAME.matcher(plainText(body, vendor)).find()
+                        || PASSWORD_NAME.matcher(plainText(header, vendor)).find()
+                        || holdsCredential(header, body, tokenField, tokenHeader, vendor)) {
                     // A part of a request cannot be replayed. Drop all of it.
                     record.remove("requestTemplate");
                     removed = true;
@@ -259,15 +283,40 @@ public final class SessionStateStore {
         return root.toString(2);
     }
 
-    // The challenge token of the form is not a credential.
-    private static boolean isCredentialField(String name, String tokenField) {
-        return PASSWORD_NAME.matcher(name).find()
-                || (!name.equals(tokenField) && EvidenceExporter.isSecretName(name));
+    // The challenge tokens of the form are not credentials.
+    // A vendor can use more than one token field, for example GeeTest.
+    private static boolean isCredentialField(
+            String name, String tokenField, VendorDefinition vendor) {
+        if (vendor != null && vendor.matchesTokenField(name.substring(name.lastIndexOf('.') + 1))) {
+            return false;
+        }
+        String plain = plainText(name, null);
+        return PASSWORD_NAME.matcher(plain).find()
+                || (!name.equals(tokenField) && EvidenceExporter.isSecretName(plain));
+    }
+
+    // Removes usual words that only look like a credential name, and the vendor token names.
+    private static String plainText(String text, VendorDefinition vendor) {
+        String out = BENIGN_WORD.matcher(text).replaceAll("_");
+        if (vendor == null) {
+            return out;
+        }
+        Matcher name = WORD.matcher(out);
+        StringBuilder kept = new StringBuilder();
+        while (name.find()) {
+            String word = vendor.matchesTokenField(name.group()) ? "_" : name.group();
+            name.appendReplacement(kept, Matcher.quoteReplacement(word));
+        }
+        return name.appendTail(kept).toString();
     }
 
     // Checks header names, query names and body field names of a saved request.
     private static boolean holdsCredential(
-            String header, String body, String tokenField, String tokenHeader) {
+            String header,
+            String body,
+            String tokenField,
+            String tokenHeader,
+            VendorDefinition vendor) {
         for (String line : header.split("\r?\n")) {
             int colon = line.indexOf(':');
             boolean token =
@@ -285,7 +334,8 @@ public final class SessionStateStore {
             if (query != null) {
                 names.addAll(RequestMutator.parseQuery(query).keySet());
             }
-            return names.stream().anyMatch(name -> isCredentialField(name, tokenField));
+            return names.stream()
+                    .anyMatch(name -> isCredentialField(name, tokenField, vendor));
         } catch (Exception e) {
             // A request that cannot be read cannot be checked. Do not save it.
             return true;
