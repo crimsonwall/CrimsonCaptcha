@@ -18,6 +18,7 @@
 package com.crimsonwall.crimsoncaptcha.test;
 
 import com.crimsonwall.crimsoncaptcha.alert.FindingType;
+import com.crimsonwall.crimsoncaptcha.catalog.TriageStatus;
 import com.crimsonwall.crimsoncaptcha.catalog.ControlStore;
 import com.crimsonwall.crimsoncaptcha.catalog.DetectionCatalog;
 import com.crimsonwall.crimsoncaptcha.catalog.FormControlRecord;
@@ -88,18 +89,32 @@ public final class CaptchaTestEngine {
         final ResponseFingerprint fingerprint;
         final TestOutcome outcome;
         final boolean rateLimited;
+        final boolean authLoss;
 
-        ProbeResult(ResponseFingerprint fingerprint, TestOutcome outcome, boolean rateLimited) {
+        ProbeResult(
+                ResponseFingerprint fingerprint,
+                TestOutcome outcome,
+                boolean rateLimited,
+                boolean authLoss) {
+            this.authLoss = authLoss;
             this.fingerprint = fingerprint;
             this.outcome = outcome;
             this.rateLimited = rateLimited;
         }
     }
 
+    private static final String DOUBLE_USE_SECOND =
+            "captured token replay 2 of 2 (double-use accepted)";
+
     private static final String NO_BASELINE_NOTE =
             "No happy-path baseline captured; possible bypass observed but not confirmed as a "
                     + "finding. Submit the form successfully through ZAP (or set a happy baseline) "
                     + "and re-test.";
+
+    /** True for the name of an anti-CSRF field. */
+    public static boolean isCsrfField(String name) {
+        return CSRF_FIELD_NAME.matcher(name).find();
+    }
 
     /** Field names whose values are anti-CSRF (not anti-automation) and must be refreshed, not probed. */
     private static final Pattern CSRF_FIELD_NAME =
@@ -138,6 +153,9 @@ public final class CaptchaTestEngine {
 
     /** Extra check for a URL other than the action URL. Returns a block reason or null. */
     private Function<String, String> urlGate = url -> null;
+
+    /** Tests of this run that got a reply which is not throttled and not an auth loss. */
+    private final Set<TestType> answered = new java.util.HashSet<>();
 
     /** Response of the absent-token probe. The branch test compares against it. */
     private HttpMessage absentResponse;
@@ -213,6 +231,7 @@ public final class CaptchaTestEngine {
         TestRunResult result = new TestRunResult(record.getKey());
         runThrottled = false;
         absentResponse = null;
+        answered.clear();
         runWarning = "";
         oneTimeFieldPresent = false;
         replaysUsedToken = false;
@@ -397,7 +416,10 @@ public final class CaptchaTestEngine {
     private void finish(FormControlRecord record, TestRunResult result) {
         // Keep an earlier finding when this run did not test it again with a clear answer.
         for (String earlier : record.getFindings()) {
-            if (!isResolved(earlier, result)) {
+            // FIXED from the tester removes a finding that a new reply did not confirm.
+            boolean cleared =
+                    record.getTriageStatus() == TriageStatus.FIXED && testedAgain(earlier);
+            if (!cleared && !isResolved(earlier, result)) {
                 result.retain(earlier);
             }
         }
@@ -411,6 +433,58 @@ public final class CaptchaTestEngine {
         }
         names.addAll(result.getRetainedFindings());
         record.setFindings(names);
+    }
+
+    // True when this run got a usable reply for a test of this finding.
+    private boolean testedAgain(String name) {
+        FindingType type;
+        try {
+            type = FindingType.valueOf(name);
+        } catch (IllegalArgumentException e) {
+            return false;
+        }
+        switch (type) {
+            case CLIENT_ONLY_ENFORCEMENT:
+                return answered.contains(TestType.TOKEN_ABSENT);
+            case VERIFICATION_GAP:
+                return answered.contains(TestType.TOKEN_GARBAGE)
+                        && (!config.isTestEmpty() || answered.contains(TestType.TOKEN_EMPTY));
+            case TOKEN_REUSE_ACCEPTED:
+                return answered.contains(TestType.TOKEN_REPLAY);
+            case CONTEXT_BINDING_GAP:
+                return answered.contains(TestType.TOKEN_CROSS_CONTEXT);
+            case STALE_TOKEN_ACCEPTED:
+                return answered.contains(TestType.TOKEN_STALE);
+            case BRANCH_GAP:
+                return answered.contains(TestType.BRANCH_RANDOM);
+            case DECORATIVE_HONEYPOT:
+                return answered.contains(TestType.HONEYPOT_FILLED);
+            case VERB_GUARD_GAP:
+                return answered.contains(TestType.VERB_ALTERNATE);
+            case TOKEN_FAMILY_GAP:
+                return answered.contains(TestType.TOKEN_FAMILY_CORRUPT);
+            case CROSS_SESSION_TOKEN_ACCEPTED:
+                return answered.contains(TestType.TOKEN_CROSS_SESSION);
+            case DECORATIVE_TIME_TRAP:
+                return answered.contains(TestType.TIME_TRAP);
+            default:
+                return false;
+        }
+    }
+
+    // Double use is clear only after the second replay, or when the first one is rejected.
+    private static boolean doubleUseAnswered(TestRunResult result) {
+        for (TestOutcome o : result.getOutcomes()) {
+            if (o.getTestType() != TestType.TOKEN_DOUBLE_USE || o.isSkipped()) {
+                continue;
+            }
+            if (o.getVerdict() == Verdict.MATCHES_BLOCKED
+                    || (DOUBLE_USE_SECOND.equals(o.getLabel())
+                            && o.getVerdict() == Verdict.MATCHES_HAPPY)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     // True when the run gave a clear answer for every test that can raise the finding.
@@ -429,7 +503,7 @@ public final class CaptchaTestEngine {
                         && (!config.isTestEmpty() || conclusive(result, TestType.TOKEN_EMPTY));
             case TOKEN_REUSE_ACCEPTED:
                 return conclusive(result, TestType.TOKEN_REPLAY)
-                        || conclusive(result, TestType.TOKEN_DOUBLE_USE);
+                        || doubleUseAnswered(result);
             case CONTEXT_BINDING_GAP:
                 return conclusive(result, TestType.TOKEN_CROSS_CONTEXT);
             case STALE_TOKEN_ACCEPTED:
@@ -993,7 +1067,7 @@ public final class CaptchaTestEngine {
         send(
                 result,
                 TestType.TOKEN_DOUBLE_USE,
-                "captured token replay 2 of 2 (double-use accepted)",
+                DOUBLE_USE_SECOND,
                 second,
                 happy,
                 blocked,
@@ -1161,7 +1235,7 @@ public final class CaptchaTestEngine {
                     send(result, TestType.BRANCH_KNOWN,
                             "absent token, known identity '" + knownValue + "'",
                             known, happy, blocked, null, false);
-            if (knownResult == null || knownResult.rateLimited) {
+            if (knownResult == null || knownResult.rateLimited || knownResult.authLoss) {
                 return;
             }
             knownResponse = known;
@@ -1183,15 +1257,22 @@ public final class CaptchaTestEngine {
                 send(result, TestType.BRANCH_RANDOM,
                         "absent token, unknown identity '" + randomIdentity + "'",
                         random, happy, blocked, null, false);
-        if (randomResult == null || randomResult.rateLimited) {
+        if (randomResult == null || randomResult.rateLimited || randomResult.authLoss) {
             return;
         }
-        // Remove the sent identity first. A page that only echoes it is not a gap.
-        ResponseFingerprint knownFp = comparator.fingerprint(knownResponse, knownValue);
-        ResponseFingerprint randomFp = comparator.fingerprint(random, randomIdentity);
+        // Equal replies are not a gap.
+        if (sameReply(knownResponse, random)) {
+            return;
+        }
+        // Remove both identities from both pages. A page that only echoes one is not a gap.
+        // A short identity can also be a word of the fixed page text.
+        ResponseFingerprint knownFp =
+                comparator.fingerprint(knownResponse, knownValue, randomIdentity);
+        ResponseFingerprint randomFp =
+                comparator.fingerprint(random, knownValue, randomIdentity);
         boolean bothMarked =
-                BaselineHeuristics.looksRejected(knownResponse, knownFp)
-                        && BaselineHeuristics.looksRejected(random, randomFp);
+                BaselineHeuristics.looksRejected(knownResponse, knownFp, null)
+                        && BaselineHeuristics.looksRejected(random, randomFp, null);
         boolean sameMarkedPage = bothMarked && (knownFp.hasChallengeMarkers()
                 && randomFp.hasChallengeMarkers());
         if (!sameMarkedPage && comparator.diverges(knownFp, randomFp)) {
@@ -1204,6 +1285,15 @@ public final class CaptchaTestEngine {
             replaceOutcome(result, randomResult.outcome, replacement);
             result.putProbe(FindingType.BRANCH_GAP, random);
         }
+    }
+
+    // True when two replies have the same status, redirect and body.
+    private static boolean sameReply(HttpMessage a, HttpMessage b) {
+        return statusCodeOf(a) == statusCodeOf(b)
+                && java.util.Objects.equals(
+                        a.getResponseHeader().getHeader("Location"),
+                        b.getResponseHeader().getHeader("Location"))
+                && a.getResponseBody().toString().equals(b.getResponseBody().toString());
     }
 
     /**
@@ -1517,9 +1607,6 @@ public final class CaptchaTestEngine {
         }
         lastSendNanos = System.nanoTime();
         result.incrementRequests();
-        if (absentBaseline) {
-            absentResponse = probe;
-        }
 
         ResponseFingerprint fp = comparator.fingerprint(probe);
         boolean rateLimited = isRateLimited(probe);
@@ -1532,6 +1619,13 @@ public final class CaptchaTestEngine {
             }
         }
         boolean authLoss = !rateLimited && looksLikeAuthLoss(probe, fp);
+        if (!rateLimited && !authLoss) {
+            answered.add(type);
+            // The branch test reuses this response. A throttled reply must not be reused.
+            if (absentBaseline) {
+                absentResponse = probe;
+            }
+        }
         Verdict verdict;
         if (rateLimited) {
             // A throttled response says nothing about enforcement — never treat it as either
@@ -1544,7 +1638,7 @@ public final class CaptchaTestEngine {
             // This response defines the blocked baseline.
             if (happy != null && fp.equals(happy)) {
                 verdict = Verdict.MATCHES_HAPPY;
-            } else if (BaselineHeuristics.looksRejected(probe, fp)) {
+            } else if (BaselineHeuristics.looksRejected(probe, fp, happy)) {
                 verdict = Verdict.MATCHES_BLOCKED;
             } else if (happy != null) {
                 verdict = Verdict.DISTINCT;
@@ -1556,7 +1650,8 @@ public final class CaptchaTestEngine {
             }
         } else {
             verdict = comparator.classify(fp, happy, blocked);
-            if (verdict == Verdict.DISTINCT && BaselineHeuristics.looksRejected(probe, fp)) {
+            if (verdict == Verdict.DISTINCT
+                    && BaselineHeuristics.looksRejected(probe, fp, happy)) {
                 // A different rejection page is still a rejection.
                 verdict = Verdict.MATCHES_BLOCKED;
             }
@@ -1645,7 +1740,7 @@ public final class CaptchaTestEngine {
         if (finding != null) {
             result.putProbe(finding, probe);
         }
-        return new ProbeResult(fp, outcome, rateLimited);
+        return new ProbeResult(fp, outcome, rateLimited, authLoss);
     }
 
     private boolean isMultiUseVendorToken(FormControlRecord record) {

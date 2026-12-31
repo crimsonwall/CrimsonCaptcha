@@ -12,6 +12,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Probes send a correct Content-Length. Probes with a shorter body timed out before.
 - Findings from the panel and the API become ZAP alerts. ZAP rejected them before.
 - A success page that names a CAPTCHA can be the happy baseline.
+- A response that shows the submitted form again is not an automatic baseline. Set it by hand.
+- Cleanup keeps old session data. It removes only empty files and old captured tokens.
+- The branch test ignores echoed or fixed identity words, throttled replies and login loss.
+- A phrase that the happy page also has does not mark a reply as rejected.
+- The triage status FIXED plus a new test removes a finding that the test did not confirm.
+- The state file omits more credential headers and fields. Such forms need a new capture.
+- Edge and multi-use values do not become the token of a proxied form.
+- Hidden `*_url`, `*_uri` and `*_verified` fields are not honeypots.
+- A manual baseline gets the cookies and CSRF fields of later successful submits.
+- A later skip reason replaces an earlier one. Double use needs both replays to clear.
+- Site keys keep URL query characters.
 
 ## [0.1.1] - 2026-12-30
 

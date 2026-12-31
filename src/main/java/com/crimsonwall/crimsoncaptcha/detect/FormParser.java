@@ -60,13 +60,18 @@ public final class FormParser {
         }
     }
 
+    // A trap word can be in any part of the name. A common word must be the last part.
     private static final Pattern HONEYPOT_NAME =
             Pattern.compile(
-                    "(?i)(^|_)(e?mail|url|website|web_?site|phone|tel|hp|honeypot|honey|trap|bot"
-                            + "|spam|company|organisation|organization|leave[_-]?empty"
-                            + "|do[_-]?not[_-]?fill|fill[_-]?later)(?![a-z])");
+                    "(?i)(?:(^|_)(hp|honeypot|honey|leave[_-]?empty|do[_-]?not[_-]?fill"
+                            + "|fill[_-]?later)(?![a-z])"
+                            + "|(^|_)(e?mail|url|website|web_?site|phone|tel|trap|bot|spam|company"
+                            + "|organisation|organization)\\d*$)");
 
-    // Names of redirect targets, which are often hidden and empty.
+    // Real hidden fields that are often empty: link targets and check states.
+    private static final Pattern REAL_FIELD_NAME = Pattern.compile("(?i)_(url|uri|verified)$");
+
+    // Redirect targets that have no separator, such as returnUrl.
     private static final Pattern REDIRECT_NAME =
             Pattern.compile("(?i)(return|redirect|next|callback|success|cancel|back|ref)[_-]?url$");
 
@@ -159,7 +164,9 @@ public final class FormParser {
 
             if ("hidden".equals(type)) {
                 if (value == null || value.isEmpty()) {
-                    if (HONEYPOT_NAME.matcher(name).find() && !REDIRECT_NAME.matcher(name).find()) {
+                    if (HONEYPOT_NAME.matcher(name).find()
+                            && !REAL_FIELD_NAME.matcher(name).find()
+                            && !REDIRECT_NAME.matcher(name).find()) {
                         honeypots.add(name);
                         continue;
                     }

@@ -347,7 +347,7 @@ public final class TestingService {
         engine.setRunBudget(budget);
         engine.setUrlGate(
                 url ->
-                        policy.isRequireScope() && !inScope(url)
+                        policy.isRequireScope() && !scopeCheck.test(url)
                                 ? "target is out of scope"
                                 : null);
         return engine.run(record, selected);
@@ -375,11 +375,14 @@ public final class TestingService {
         if (hostReason != null) {
             return hostReason;
         }
-        if (policy.isRequireScope() && !inScope(record.getActionUrl())) {
+        if (policy.isRequireScope() && !scopeCheck.test(record.getActionUrl())) {
             return "target is out of scope (run policy requires in-scope targets)";
         }
         return null;
     }
+
+    /** The scope check. A test replaces it, because it has no ZAP session. */
+    java.util.function.Predicate<String> scopeCheck = TestingService::inScope;
 
     private static boolean inScope(String url) {
         try {
@@ -393,8 +396,12 @@ public final class TestingService {
     }
 
     // A skipped or dry run must not replace the evidence of an earlier run.
-    private void store(FormControlRecord record, TestRunResult result) {
-        results.putIfAbsent(record.getKey(), result);
+    // A stored result without requests holds no evidence, so replace it.
+    void store(FormControlRecord record, TestRunResult result) {
+        results.merge(
+                record.getKey(),
+                result,
+                (old, latest) -> old.getRequestsSent() == 0 ? latest : old);
     }
 
     private static TestRunResult skippedResult(

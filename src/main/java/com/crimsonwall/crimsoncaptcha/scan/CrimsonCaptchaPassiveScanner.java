@@ -290,11 +290,11 @@ public class CrimsonCaptchaPassiveScanner extends PluginPassiveScanner {
     }
 
     // A site key comes from the page. Keep only the characters that real keys use.
-    private static String cleanSiteKey(String siteKey) {
+    static String cleanSiteKey(String siteKey) {
         if (siteKey == null) {
             return null;
         }
-        String clean = siteKey.replaceAll("[^0-9A-Za-z_./:-]", "");
+        String clean = siteKey.replaceAll("[^0-9A-Za-z_./:?=&-]", "");
         return clean.length() > 200 ? clean.substring(0, 200) : clean;
     }
 

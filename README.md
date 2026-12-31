@@ -219,6 +219,15 @@ findings are raised under registered plugin `60310` with a per-type alert refere
 | Decorative time trap | Low | `60310-decorative-time-trap` | Expired time-trap value does not block submission |
 | Verb guard gap | High | `60310-verb-guard-gap` | POST action unguarded when re-sent as GET |
 
+A response that shows the submitted form again is not adopted automatically. Set the
+baseline by hand if that page means success.
+
+To remove an old finding, set its triage status to `FIXED` (API `setTriage`). Then test the
+control again. The finding stays if the test confirms it or gets no usable reply.
+
+The automatic state file omits credentials. After a restart, submit such a form again. Old
+session files keep their data. Only empty files and old captured tokens are removed.
+
 Without a captured happy-path baseline, a possible bypass is reported as a verdict with an
 explanatory note and is **not** raised as a confirmed High finding. Form submissions whose
 response looks like an error/challenge page are not adopted as the happy baseline, and tokens

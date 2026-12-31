@@ -21,6 +21,7 @@ import com.crimsonwall.crimsoncaptcha.alert.FindingType;
 import com.crimsonwall.crimsoncaptcha.catalog.ControlFamily;
 import com.crimsonwall.crimsoncaptcha.catalog.FormControlRecord;
 import com.crimsonwall.crimsoncaptcha.test.ResponseComparator.Verdict;
+import com.crimsonwall.crimsoncaptcha.test.RequestMutator;
 import com.crimsonwall.crimsoncaptcha.test.ResponseFingerprint;
 import com.crimsonwall.crimsoncaptcha.test.TestOutcome;
 import com.crimsonwall.crimsoncaptcha.test.TestRunResult;
@@ -110,11 +111,21 @@ public final class SessionStateStore {
             TokenStore tokenStore,
             Map<String, TestRunResult> results)
             throws IOException {
+        // Do not make a file for an empty state. An existing file still gets the change.
+        boolean empty =
+                (records == null || records.isEmpty()) && (results == null || results.isEmpty());
+        if (empty && !Files.exists(file)) {
+            return;
+        }
         // The automatic state file must not hold cookies, authorization or passwords.
         String json = withoutSecrets(toJson(records, tokenStore, results));
         if (file.getParent() != null) {
             Files.createDirectories(file.getParent());
         }
+        write(file, json);
+    }
+
+    private static void write(Path file, String json) throws IOException {
         Path tmp = file.resolveSibling(file.getFileName() + ".tmp");
         // Only the owner can read the file.
         Files.deleteIfExists(tmp);
@@ -136,13 +147,13 @@ public final class SessionStateStore {
     }
 
     /**
-     * Deletes old per-session state files to bound disk use and stored tokens.
+     * Cleans old per-session state files. The newest files stay as they are.
      *
-     * <p>The method keeps the newest files and removes the rest. It deletes nothing when the
-     * directory is missing. An input/output error is ignored, because this is only cleanup.
+     * <p>An older file without records and results is deleted. Another older file only loses its
+     * captured tokens. Catalogue, findings, triage notes and baselines stay.
      *
      * @param dir the directory that holds the {@code session-*.json} files
-     * @param keep the number of newest files to keep (at least 1)
+     * @param keep the number of newest files to keep unchanged (at least 1)
      */
     public static void pruneOldSessions(Path dir, int keep) {
         if (dir == null || !Files.isDirectory(dir)) {
@@ -161,11 +172,35 @@ public final class SessionStateStore {
         // Sort by last change time. The oldest files come first.
         files.sort(java.util.Comparator.comparingLong(SessionStateStore::lastModified));
         for (int i = 0; i < files.size() - limit; i++) {
-            try {
-                Files.deleteIfExists(files.get(i));
-            } catch (IOException ignored) {
-                // Leave the file. The next run tries again.
+            pruneFile(files.get(i));
+        }
+    }
+
+    private static void pruneFile(Path file) {
+        try {
+            JSONObject root = new JSONObject(Files.readString(file, StandardCharsets.UTF_8));
+            // A newer format can hold data that this code does not know.
+            if (root.optInt("version", VERSION) != VERSION) {
+                return;
             }
+            JSONArray records = root.optJSONArray("records");
+            JSONObject results = root.optJSONObject("results");
+            if ((records == null || records.isEmpty())
+                    && (results == null || results.isEmpty())) {
+                Files.deleteIfExists(file);
+                return;
+            }
+            JSONArray tokens = root.optJSONArray("tokens");
+            if (tokens != null && !tokens.isEmpty()) {
+                // Keep the file age, so the order of the files does not change.
+                java.nio.file.attribute.FileTime changed = Files.getLastModifiedTime(file);
+                root.put("tokens", new JSONArray());
+                write(file, root.toString(2));
+                Files.setLastModifiedTime(file, changed);
+            }
+        } catch (IOException | org.json.JSONException e) {
+            // Leave a file that cannot be read. It can hold tester data.
+            LOGGER.debug("Could not clean {}", file, e);
         }
     }
 
@@ -188,10 +223,12 @@ public final class SessionStateStore {
         for (int i = 0; i < records.length(); i++) {
             JSONObject record = records.getJSONObject(i);
             boolean removed = false;
+            String tokenField = record.optString("tokenField");
+            String tokenHeader = record.optString("tokenHeader");
             JSONObject fields = record.optJSONObject("fields");
             if (fields != null) {
                 for (String name : fields.keySet().toArray(new String[0])) {
-                    if (PASSWORD_NAME.matcher(name).find() && !fields.optString(name).isEmpty()) {
+                    if (isCredentialField(name, tokenField) && !fields.optString(name).isEmpty()) {
                         fields.put(name, "");
                         removed = true;
                     }
@@ -204,7 +241,8 @@ public final class SessionStateStore {
                 if (removed
                         || CREDENTIAL_HEADER.matcher(header).find()
                         || PASSWORD_NAME.matcher(body).find()
-                        || PASSWORD_NAME.matcher(header).find()) {
+                        || PASSWORD_NAME.matcher(header).find()
+                        || holdsCredential(header, body, tokenField, tokenHeader)) {
                     // A part of a request cannot be replayed. Drop all of it.
                     record.remove("requestTemplate");
                     removed = true;
@@ -219,6 +257,39 @@ public final class SessionStateStore {
             redactStrings(results.get(key));
         }
         return root.toString(2);
+    }
+
+    // The challenge token of the form is not a credential.
+    private static boolean isCredentialField(String name, String tokenField) {
+        return PASSWORD_NAME.matcher(name).find()
+                || (!name.equals(tokenField) && EvidenceExporter.isSecretName(name));
+    }
+
+    // Checks header names, query names and body field names of a saved request.
+    private static boolean holdsCredential(
+            String header, String body, String tokenField, String tokenHeader) {
+        for (String line : header.split("\r?\n")) {
+            int colon = line.indexOf(':');
+            boolean token =
+                    colon > 0 && line.substring(0, colon).trim().equalsIgnoreCase(tokenHeader);
+            // The first line is the request line, not a header.
+            if (!token && !line.contains(" HTTP/") && EvidenceExporter.isSecretHeader(line)) {
+                return true;
+            }
+        }
+        try {
+            HttpMessage msg = new HttpMessage(new HttpRequestHeader(header));
+            msg.getRequestBody().setBody(body);
+            List<String> names = new ArrayList<>(RequestMutator.fieldNames(msg));
+            String query = msg.getRequestHeader().getURI().getEscapedQuery();
+            if (query != null) {
+                names.addAll(RequestMutator.parseQuery(query).keySet());
+            }
+            return names.stream().anyMatch(name -> isCredentialField(name, tokenField));
+        } catch (Exception e) {
+            // A request that cannot be read cannot be checked. Do not save it.
+            return true;
+        }
     }
 
     // Redacts every text value of a stored test result.
@@ -379,6 +450,7 @@ public final class SessionStateStore {
             f.put("challengeMarkers", fp.hasChallengeMarkers());
             f.put("contentType", fp.getContentType());
             f.put("redirectTarget", fp.getRedirectTarget());
+            f.put("signs", new JSONArray(fp.getSigns()));
             o.put("happyFingerprint", f);
         }
         HttpMessage template = r.getRequestTemplate();
@@ -490,7 +562,8 @@ public final class SessionStateStore {
                             f.optString("bodyHash", ""),
                             f.optBoolean("challengeMarkers", false),
                             f.optString("contentType", ""),
-                            f.optString("redirectTarget", "")));
+                                    f.optString("redirectTarget", ""))
+                            .withSigns(stringList(f.optJSONArray("signs"))));
         }
         JSONArray hist = o.optJSONArray("baselineHistory");
         if (hist != null) {

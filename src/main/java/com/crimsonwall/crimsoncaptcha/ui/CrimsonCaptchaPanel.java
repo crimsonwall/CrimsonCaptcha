@@ -17,6 +17,7 @@
  */
 package com.crimsonwall.crimsoncaptcha.ui;
 
+import com.crimsonwall.crimsoncaptcha.config.CaptchaConfig;
 import com.crimsonwall.crimsoncaptcha.ExtensionCrimsonCaptcha;
 import com.crimsonwall.crimsoncaptcha.alert.FindingType;
 import com.crimsonwall.crimsoncaptcha.catalog.ControlStore;
@@ -1398,9 +1399,7 @@ public final class CrimsonCaptchaPanel extends AbstractPanel {
                 };
 
         RunPolicy policy =
-                RunPolicy.fromConfig(extension.getCaptchaConfig())
-                        .orRequireScope(requireScope)
-                        .withDryRun(dryRunBox.isSelected());
+                panelPolicy(extension.getCaptchaConfig(), requireScope, dryRunBox.isSelected());
         boolean started =
                 service.startBatch(records, selectedTests, policy, listener);
         if (!started) {
@@ -1408,6 +1407,11 @@ public final class CrimsonCaptchaPanel extends AbstractPanel {
             setButtonsEnabled(true);
             statusLabel.setText(Constant.messages.getString("crimsoncaptcha.panel.alreadyrunning"));
         }
+    }
+
+    // The scope option of the user stays on. The panel can only add the requirement.
+    static RunPolicy panelPolicy(CaptchaConfig config, boolean requireScope, boolean dryRun) {
+        return RunPolicy.fromConfig(config).orRequireScope(requireScope).withDryRun(dryRun);
     }
 
     private void updateResultBanner(

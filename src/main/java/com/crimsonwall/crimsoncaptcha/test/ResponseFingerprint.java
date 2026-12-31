@@ -17,7 +17,9 @@
  */
 package com.crimsonwall.crimsoncaptcha.test;
 
+import java.util.Collection;
 import java.util.Objects;
+import java.util.Set;
 
 /**
  * Normalised fingerprint of an HTTP response, used by the state-diff/branch-difference oracle.
@@ -43,6 +45,9 @@ public final class ResponseFingerprint {
     private final boolean challengeMarkers;
     private final String contentType;
     private final String redirectTarget;
+
+    // The failure and challenge phrases of the page. Equality does not use them.
+    private Set<String> signs = Set.of();
 
     public ResponseFingerprint(
             int statusClass, RedirectClass redirect, String bodyHash, boolean challengeMarkers) {
@@ -71,6 +76,25 @@ public final class ResponseFingerprint {
         this.bodyHash = bodyHash == null ? "" : bodyHash;
         this.challengeMarkers = challengeMarkers;
         this.contentType = contentType == null ? "" : contentType;
+    }
+
+    /** Returns a copy that holds the failure and challenge phrases of the page. */
+    public ResponseFingerprint withSigns(Collection<String> found) {
+        ResponseFingerprint copy =
+                new ResponseFingerprint(
+                        statusClass,
+                        redirect,
+                        bodyHash,
+                        challengeMarkers,
+                        contentType,
+                        redirectTarget);
+        copy.signs = found == null ? Set.of() : Set.copyOf(found);
+        return copy;
+    }
+
+    /** The failure and challenge phrases. Old saved baselines have none. */
+    public Set<String> getSigns() {
+        return signs;
     }
 
     public int getStatusClass() {

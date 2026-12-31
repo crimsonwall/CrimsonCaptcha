@@ -28,6 +28,7 @@ import com.crimsonwall.crimsoncaptcha.config.CaptchaOptionsParam;
 import com.crimsonwall.crimsoncaptcha.detect.ControlFingerprinter;
 import com.crimsonwall.crimsoncaptcha.test.RequestMutator;
 import com.crimsonwall.crimsoncaptcha.test.BaselineHeuristics;
+import com.crimsonwall.crimsoncaptcha.test.CaptchaTestEngine;
 import com.crimsonwall.crimsoncaptcha.test.ResponseComparator;
 import com.crimsonwall.crimsoncaptcha.state.SessionStateStore;
 import com.crimsonwall.crimsoncaptcha.test.ResponseFingerprint;
@@ -183,35 +184,7 @@ public final class ExtensionCrimsonCaptcha extends ExtensionAdaptor implements H
                 new SessionChangedListener() {
                     @Override
                     public void sessionChanged(Session session) {
-                        long newId = session == null ? -1 : session.getSessionId();
-                        if (newId >= 0 && newId == activeSessionId) {
-                            // ZAP also calls this after a session save. Keep the state.
-                            saveSessionStateSoon();
-                            return;
-                        }
-                        cancelPendingSave();
-                        // New session — drop the per-session catalog, tokens and dedup state,
-                        // then restore anything persisted for the new session.
-                        loadingState = true;
-                        try {
-                            pendingResponses.clear();
-                            getTokenStore().archiveCurrentSession();
-                            getAlertHelper().clearDedup();
-                            raisedTestKeys.clear();
-                            getControlStore().clear();
-                            activeSessionId = newId;
-                        } finally {
-                            loadingState = false;
-                        }
-                        if (testingService != null) {
-                            testingService.cancel();
-                            testingService.clearResults();
-                        }
-                        CrimsonCaptchaPanel p = panel;
-                        if (p != null) {
-                            p.sessionReset();
-                        }
-                        loadSessionState(newId);
+                        switchSession(session == null ? -1 : session.getSessionId());
                     }
 
                     @Override
@@ -247,6 +220,38 @@ public final class ExtensionCrimsonCaptcha extends ExtensionAdaptor implements H
     }
 
     // --- per-session state persistence ---------------------------------------
+
+    /** Moves the in-memory state to the session with this id. */
+    void switchSession(long newId) {
+        if (newId >= 0 && newId == activeSessionId) {
+            // ZAP also calls this after a session save. Keep the state.
+            saveSessionStateSoon();
+            return;
+        }
+        cancelPendingSave();
+        // New session: drop the per-session catalog, tokens and dedup state.
+        // Then restore the saved state of the new session.
+        loadingState = true;
+        try {
+            pendingResponses.clear();
+            getTokenStore().archiveCurrentSession();
+            getAlertHelper().clearDedup();
+            raisedTestKeys.clear();
+            getControlStore().clear();
+            activeSessionId = newId;
+        } finally {
+            loadingState = false;
+        }
+        if (testingService != null) {
+            testingService.cancel();
+            testingService.clearResults();
+        }
+        CrimsonCaptchaPanel p = panel;
+        if (p != null) {
+            p.sessionReset();
+        }
+        loadSessionState(newId);
+    }
 
     /** Schedules a debounced save of the catalogue, tokens and outcomes. */
     public void saveSessionStateSoon() {
@@ -312,8 +317,6 @@ public final class ExtensionCrimsonCaptcha extends ExtensionAdaptor implements H
                             ? Map.of()
                             : testingService.snapshotResults();
             SessionStateStore.save(file, getControlStore().all(), getTokenStore(), results);
-            // Remove old session files so tokens do not build up on disk over many sessions.
-            SessionStateStore.pruneOldSessions(file.getParent(), 20);
         } catch (Exception e) {
             LOGGER.debug("Could not persist CrimsonCaptcha session state", e);
         }
@@ -329,6 +332,8 @@ public final class ExtensionCrimsonCaptcha extends ExtensionAdaptor implements H
         }
         loadingState = true;
         try {
+            // Remove tokens from old session files. Saved tester data stays.
+            SessionStateStore.pruneOldSessions(file.getParent(), 20);
             SessionStateStore.Snapshot snapshot = SessionStateStore.load(file);
             for (FormControlRecord record : snapshot.records) {
                 getControlStore().upsert(record);
@@ -491,6 +496,10 @@ public final class ExtensionCrimsonCaptcha extends ExtensionAdaptor implements H
         }
     }
 
+    private static boolean isFormToken(VendorDefinition vendor) {
+        return !vendor.isReportOnly() && !vendor.isMultiUseToken();
+    }
+
     /**
      * Finds a catalog vendor whose token cookie the request carries, recording the carrier on the
      * record so later tests can remove or mutate it.
@@ -501,7 +510,8 @@ public final class ExtensionCrimsonCaptcha extends ExtensionAdaptor implements H
         for (String cookieName : RequestMutator.cookieNames(msg)) {
             DetectionCatalog.VendorHit owner =
                     getFingerprinter().tokenCookieOwner(cookieName);
-            if (owner != null) {
+            // Edge and multi-use values are not the token of one form.
+            if (owner != null && isFormToken(owner.vendor)) {
                 record.setTokenCookie(cookieName);
                 if (record.getVendorId().isEmpty()) {
                     record.setVendorId(owner.vendor.getId());
@@ -524,7 +534,8 @@ public final class ExtensionCrimsonCaptcha extends ExtensionAdaptor implements H
     private String discoverHeaderCarrier(FormControlRecord record, HttpMessage msg) {
         for (org.parosproxy.paros.network.HttpHeaderField h : msg.getRequestHeader().getHeaders()) {
             DetectionCatalog.VendorHit owner = getFingerprinter().tokenHeaderOwner(h.getName());
-            if (owner != null) {
+            // Edge and multi-use values are not the token of one form.
+            if (owner != null && isFormToken(owner.vendor)) {
                 record.setTokenHeader(h.getName());
                 if (record.getVendorId().isEmpty()) {
                     record.setVendorId(owner.vendor.getId());
@@ -554,13 +565,27 @@ public final class ExtensionCrimsonCaptcha extends ExtensionAdaptor implements H
             ResponseFingerprint fp =
                     new ResponseComparator(getCaptchaConfig().compiledStripPatterns())
                             .fingerprint(msg);
-            if (!BaselineHeuristics.looksSuccessful(msg, fp)) {
+            boolean manual =
+                    record.getBaselineSource() == FormControlRecord.BaselineSource.MANUAL;
+            boolean accepted =
+                    BaselineHeuristics.looksSuccessful(msg, fp)
+                            && !BaselineHeuristics.showsFormAgain(msg, record);
+            // The manual template must use the current login, not the old one.
+            if (manual
+                    && record.getRequestTemplate() != null
+                    && (accepted || fp.equals(record.getHappyFingerprint()))) {
+                record.setRequestTemplate(
+                        withSessionValues(record.getRequestTemplate(), pending.template));
+                getControlStore().refresh();
+            }
+            if (!accepted) {
+                LOGGER.debug(
+                        "No baseline from {}. Set the baseline by hand if the submit succeeded.",
+                        record.getActionUrl());
                 return;
             }
             // A confirmed happy path: adopt the baseline and only now trust captured tokens.
             // A manual baseline and its template are the choice of the tester. Keep them.
-            boolean manual =
-                    record.getBaselineSource() == FormControlRecord.BaselineSource.MANUAL;
             if (!manual || record.getRequestTemplate() == null) {
                 record.setFields(pending.fields);
                 record.setBodyType(pending.bodyType);
@@ -585,6 +610,26 @@ public final class ExtensionCrimsonCaptcha extends ExtensionAdaptor implements H
         } catch (Exception e) {
             LOGGER.debug("Response baseline capture failed", e);
         }
+    }
+
+    // Copies the login headers and CSRF fields of a later request into a copy of the template.
+    private static HttpMessage withSessionValues(HttpMessage template, HttpMessage latest) {
+        HttpMessage copy = template.cloneRequest();
+        for (String header : new String[] {"Cookie", "Authorization"}) {
+            String value = latest.getRequestHeader().getHeader(header);
+            if (value != null) {
+                copy.getRequestHeader().setHeader(header, value);
+            }
+        }
+        List<String> names = RequestMutator.fieldNames(copy);
+        for (String name : RequestMutator.fieldNames(latest)) {
+            if (names.contains(name) && CaptchaTestEngine.isCsrfField(name)) {
+                RequestMutator.setFieldValue(
+                        copy, name, RequestMutator.getFieldValue(latest, name));
+            }
+        }
+        copy.getRequestHeader().setContentLength(copy.getRequestBody().length());
+        return copy;
     }
 
     /**

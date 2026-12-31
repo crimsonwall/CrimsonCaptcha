@@ -79,13 +79,14 @@ public final class ResponseComparator {
 
     // Each marker is a phrase of a block page. A success page can name a CAPTCHA, for example
     // "CAPTCHA accepted", so a vendor name alone is not a marker.
-    private static final Pattern CHALLENGE_MARKERS =
+    static final Pattern CHALLENGE_MARKERS =
             Pattern.compile(
                     "(?i)(are you a robot|verify (?:that )?you are (?:a )?human"
                             + "|verification (?:failed|required)"
-                            + "|captcha (?:is )?(?:required|failed|invalid|incorrect|wrong|missing|expired)"
+                            + "|captcha (?:(?:is|was) )?(?:required|failed|invalid|incorrect|wrong|missing|expired)"
                             + "|(?:invalid|incorrect|wrong|missing) captcha"
                             + "|(?:complete|solve|enter) the (?:captcha|challenge)"
+                            + "|prove (?:that )?you(?:'re| are) (?:a )?human"
                             + "|challenge (?:failed|required)|checking your browser|just a moment"
                             + "|too many (?:requests|attempts)"
                             + "|rate limit|request blocked|access denied|security check)");
@@ -98,14 +99,14 @@ public final class ResponseComparator {
 
     /** Fingerprints a response (message without response yields {@link ResponseFingerprint#NONE}). */
     public ResponseFingerprint fingerprint(HttpMessage msg) {
-        return fingerprint(msg, null);
+        return fingerprint(msg, new String[0]);
     }
 
     /**
      * Fingerprints a response after removal of a value that the request sent. A page that only
      * echoes the value then gives the same fingerprint.
      */
-    ResponseFingerprint fingerprint(HttpMessage msg, String sentValue) {
+    ResponseFingerprint fingerprint(HttpMessage msg, String... sentValues) {
         if (msg == null
                 || msg.getResponseHeader() == null
                 || msg.getResponseHeader().isEmpty()) {
@@ -117,18 +118,22 @@ public final class ResponseComparator {
 
         String body = msg.getResponseBody() == null ? "" : msg.getResponseBody().toString();
         String target = redirectTarget(msg);
-        if (sentValue != null && !sentValue.isEmpty()) {
-            body = stripEcho(body, sentValue);
-            target = stripEcho(target, sentValue);
+        for (String sentValue : sentValues) {
+            if (sentValue != null && !sentValue.isEmpty()) {
+                body = stripEcho(body, sentValue);
+                target = stripEcho(target, sentValue);
+            }
         }
         String masked = normaliseBody(body);
         boolean markers = CHALLENGE_MARKERS.matcher(VisibleText.of(body)).find();
         String contentType = mediaType(msg.getResponseHeader().getHeader("Content-Type"));
         return new ResponseFingerprint(
-                statusClass, redirect, sha256(masked), markers, contentType, target);
+                        statusClass, redirect, sha256(masked), markers, contentType, target)
+                .withSigns(BaselineHeuristics.signs(msg));
     }
 
     // Removes the raw, URL-encoded and HTML-escaped forms of a sent value.
+    // Only a whole word is removed. A short value can be part of other words.
     private static String stripEcho(String text, String value) {
         String encoded = URLEncoder.encode(value, StandardCharsets.UTF_8);
         String escaped =
@@ -147,7 +152,13 @@ public final class ResponseComparator {
                     value.replace("@", "&#64;"),
                     value.replace("@", "%40")
                 }) {
-            out = out.replace(form, "<SENT>");
+            out =
+                    Pattern.compile(
+                                    "(?<![\\p{L}\\p{N}_])"
+                                            + Pattern.quote(form)
+                                            + "(?![\\p{L}\\p{N}_])")
+                            .matcher(out)
+                            .replaceAll("<SENT>");
         }
         return out;
     }

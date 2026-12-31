@@ -54,6 +54,25 @@ public final class EvidenceExporter {
                     + "|(?<![a-z])otp|one[-_]?time|totp|(?<![a-z])mfa|(?<![a-z])pin(?![a-z])"
                     + "|api[-_]?key|auth|cvv|(?<![a-z])code(?![a-z]))";
 
+    private static final Pattern SECRET_FIELD = Pattern.compile("(?i)" + SECRET_NAME);
+
+    // Token fields of CAPTCHA widgets. These values are not credentials of the user.
+    private static final Pattern CHALLENGE_FIELD =
+            Pattern.compile("(?i)(captcha|turnstile|smart-token|fc-token|cap-token|altcha)");
+
+    /** True when a header or field name holds a credential. */
+    static boolean isSecretName(String name) {
+        return !CHALLENGE_FIELD.matcher(name).find() && SECRET_FIELD.matcher(name).find();
+    }
+
+    /** True when a header line holds a credential. */
+    static boolean isSecretHeader(String line) {
+        int colon = line.indexOf(':');
+        return colon > 0
+                && (SENSITIVE_HEADER.matcher(line).find()
+                        || isSecretName(line.substring(0, colon)));
+    }
+
     // A name=value pair in a query string or a form body. The lengths have limits.
     private static final Pattern SECRET_PAIR =
             Pattern.compile(

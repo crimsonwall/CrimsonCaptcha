@@ -150,4 +150,18 @@ class FormParserTest {
         ParsedForm form = FormParser.parse(html, "https://example.com").get(0);
         assertTrue(form.multipart);
     }
+
+    @Test
+    void realHiddenFieldsAreNotHoneypots() {
+        String html =
+                "<form method=post action=/a>"
+                        + "<input type=hidden name=email_verified>"
+                        + "<input type=hidden name=referrer_url>"
+                        + "<input type=hidden name=continue_url>"
+                        + "<input type=hidden name=trap_door_id>"
+                        + "<input type=hidden name=contact_email>"
+                        + "</form>";
+        ParsedForm form = FormParser.parse(html, "https://crimsonwall.com").get(0);
+        assertEquals(List.of("contact_email"), form.honeypotFields);
+    }
 }

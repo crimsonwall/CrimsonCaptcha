@@ -17,7 +17,15 @@
  */
 package com.crimsonwall.crimsoncaptcha.test;
 
+import com.crimsonwall.crimsoncaptcha.catalog.ControlStore;
+import com.crimsonwall.crimsoncaptcha.catalog.FormControlRecord;
+import java.util.LinkedHashSet;
+import java.util.Set;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import net.htmlparser.jericho.Element;
+import net.htmlparser.jericho.HTMLElementName;
+import net.htmlparser.jericho.Source;
 import org.parosproxy.paros.network.HttpMessage;
 
 /**
@@ -34,7 +42,10 @@ public final class BaselineHeuristics {
                             + "|wrong (?:username|password|credentials)"
                             + "|login failed|authentication failed|bad credentials"
                             + "|access denied|unauthorized|session expired|token expired"
-                            + "|captcha (?:required|failed)|verification failed)");
+                            + "|captcha (?:required|failed)|verification failed"
+                            + "|already (?:registered|taken|in use|exists)"
+                            + "|please (?:try again|prove|tick|correct the)"
+                            + "|(?:field|e-?mail|name|username|password) is (?:required|invalid))");
 
     private static final Pattern ERROR_LOCATION =
             Pattern.compile("(?i)(?:error|fail|denied)");
@@ -63,9 +74,98 @@ public final class BaselineHeuristics {
         return !hasFailureSign(response);
     }
 
-    /** True when a response shows that the server rejected the request. */
-    static boolean looksRejected(HttpMessage response, ResponseFingerprint fp) {
-        return fp.getStatusClass() >= 4 || fp.hasChallengeMarkers() || hasFailureSign(response);
+    /**
+     * True when the response again holds the submitted form. Such a page is often a validation
+     * error, so it must not become an automatic baseline.
+     */
+    public static boolean showsFormAgain(HttpMessage response, FormControlRecord record) {
+        if (response == null || record == null || response.getResponseBody() == null) {
+            return false;
+        }
+        Source source = new Source(response.getResponseBody().toString());
+        source.fullSequentialParse();
+        for (Element form : source.getAllElements(HTMLElementName.FORM)) {
+            // A form with the token field is the guarded form, also with another action.
+            if (record.getTokenField() != null) {
+                for (Element child : form.getChildElements()) {
+                    if (holdsName(child, record.getTokenField())) {
+                        return true;
+                    }
+                }
+            }
+            String method = form.getAttributeValue("method");
+            if (!record.getMethod().equalsIgnoreCase(method == null ? "GET" : method.trim())) {
+                continue;
+            }
+            String action = form.getAttributeValue("action");
+            try {
+                String base = response.getRequestHeader().getURI().toString();
+                String target =
+                        action == null || action.isBlank()
+                                ? base
+                                : java.net.URI.create(base).resolve(action.trim()).toString();
+                if (ControlStore.normaliseUrl(target)
+                        .equals(ControlStore.normaliseUrl(record.getActionUrl()))) {
+                    return true;
+                }
+            } catch (RuntimeException e) {
+                // The action is not a valid URI. It cannot be compared.
+            }
+        }
+        return false;
+    }
+
+    // True when the element or one of its descendants has this name.
+    private static boolean holdsName(Element element, String name) {
+        if (name.equals(element.getAttributeValue("name"))) {
+            return true;
+        }
+        for (Element child : element.getChildElements()) {
+            if (holdsName(child, name)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * True when a response shows that the server rejected the request. A phrase that the happy
+     * page also has is not a sign of rejection.
+     */
+    static boolean looksRejected(
+            HttpMessage response, ResponseFingerprint fp, ResponseFingerprint happy) {
+        if (fp.getStatusClass() >= 4) {
+            return true;
+        }
+        // An old saved baseline does not list its phrases. Do not guess.
+        if (happy != null && happy.hasChallengeMarkers() && happy.getSigns().isEmpty()) {
+            return false;
+        }
+        Set<String> found = signs(response);
+        if (happy != null) {
+            found.removeAll(happy.getSigns());
+        }
+        return !found.isEmpty();
+    }
+
+    /** Returns the failure and challenge phrases of the visible text and the redirect. */
+    static Set<String> signs(HttpMessage response) {
+        Set<String> found = new LinkedHashSet<>();
+        String body =
+                response.getResponseBody() == null ? "" : response.getResponseBody().toString();
+        String visible = VisibleText.of(body);
+        for (Pattern pattern :
+                new Pattern[] {ResponseComparator.CHALLENGE_MARKERS, FAILURE_MARKERS}) {
+            Matcher matcher = pattern.matcher(visible);
+            while (matcher.find()) {
+                found.add(matcher.group());
+            }
+        }
+        String location = response.getResponseHeader().getHeader("Location");
+        if (location != null && ERROR_LOCATION.matcher(location).find()) {
+            found.add("error redirect");
+        }
+        return found;
     }
 
     // Checks the visible text and the redirect target for failure words.
