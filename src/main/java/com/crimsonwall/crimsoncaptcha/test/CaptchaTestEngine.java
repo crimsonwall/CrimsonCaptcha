@@ -63,6 +63,17 @@ public final class CaptchaTestEngine {
         void send(HttpMessage msg) throws Exception;
     }
 
+    /**
+     * Sets Content-Length from the body. A probe changes the body, and ZAP does not update the
+     * header. A wrong value makes the server wait for bytes that never come.
+     */
+    static void fixContentLength(HttpMessage msg) {
+        boolean declared = msg.getRequestHeader().getHeader(HttpHeader.CONTENT_LENGTH) != null;
+        if (declared || msg.getRequestBody().length() > 0) {
+            msg.getRequestHeader().setContentLength(msg.getRequestBody().length());
+        }
+    }
+
     /** Receives probe outcomes as they are produced (for live UI updates). */
     public interface OutcomeListener {
         void onOutcome(TestOutcome outcome);
@@ -514,6 +525,7 @@ public final class CaptchaTestEngine {
             if (budget != null && !budget.tryAcquire(currentHost)) {
                 return;
             }
+            fixContentLength(fetch);
             sender.send(fetch);
             lastSendNanos = System.nanoTime();
         } catch (Exception e) {
@@ -1497,6 +1509,7 @@ public final class CaptchaTestEngine {
                 skip(result, type, "run/host budget or host cooldown reached");
                 return null;
             }
+            fixContentLength(probe);
             sender.send(probe);
         } catch (Exception e) {
             skip(result, type, "request failed: " + e.getMessage());

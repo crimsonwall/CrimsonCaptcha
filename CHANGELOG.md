@@ -5,6 +5,14 @@ All notable changes to CrimsonCaptcha will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## Unreleased
+
+### Fixed
+
+- Probes send a correct Content-Length. Probes with a shorter body timed out before.
+- Findings from the panel and the API become ZAP alerts. ZAP rejected them before.
+- A success page that names a CAPTCHA can be the happy baseline.
+
 ## [0.1.1] - 2026-12-30
 
 ### Fixed

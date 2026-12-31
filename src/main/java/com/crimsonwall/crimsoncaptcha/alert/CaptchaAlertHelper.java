@@ -27,6 +27,9 @@ import org.apache.logging.log4j.Logger;
 import org.parosproxy.paros.Constant;
 import org.parosproxy.paros.control.Control;
 import org.parosproxy.paros.core.scanner.Alert;
+import org.apache.commons.httpclient.URI;
+import org.parosproxy.paros.model.HistoryReference;
+import org.parosproxy.paros.network.HttpMessage;
 import org.zaproxy.zap.extension.alert.ExtensionAlert;
 
 /**
@@ -86,6 +89,8 @@ public class CaptchaAlertHelper {
             alert.setCweId(693);
             alert.setTags(Map.of("crimsoncaptcha", type.keySuffix()));
             alert.setEvidence(buildEvidence(record, outcome));
+            // ZAP rejects an alert that has no HTTP message.
+            alert.setMessage(messageFor(record));
             alert.setUri(record.getActionUrl());
             if (record.getSourceHistoryId() > 0) {
                 alert.setSourceHistoryId(record.getSourceHistoryId());
@@ -98,6 +103,25 @@ public class CaptchaAlertHelper {
             LOGGER.warn("Failed to raise CrimsonCaptcha alert", e);
             return false;
         }
+    }
+
+    /**
+     * Returns the message for an alert: the baseline submission, else the stored request, else a
+     * plain request for the guarded action.
+     */
+    static HttpMessage messageFor(FormControlRecord record) throws Exception {
+        if (record.getSourceHistoryId() > 0) {
+            try {
+                return new HistoryReference(record.getSourceHistoryId()).getHttpMessage();
+            } catch (Exception e) {
+                LOGGER.debug("History entry is not available: {}", e.getMessage());
+            }
+        }
+        HttpMessage template = record.getRequestTemplate();
+        if (template != null) {
+            return template.cloneRequest();
+        }
+        return new HttpMessage(new URI(record.getActionUrl(), true));
     }
 
     private static String buildDescription(

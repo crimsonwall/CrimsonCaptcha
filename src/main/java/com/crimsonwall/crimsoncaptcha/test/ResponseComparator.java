@@ -77,11 +77,17 @@ public final class ResponseComparator {
     private static final Pattern LONG_HEX =
             Pattern.compile("\\b[0-9a-fA-F]{32,}\\b");
 
+    // Each marker is a phrase of a block page. A success page can name a CAPTCHA, for example
+    // "CAPTCHA accepted", so a vendor name alone is not a marker.
     private static final Pattern CHALLENGE_MARKERS =
             Pattern.compile(
-                    "(?i)(captcha|recaptcha|hcaptcha|turnstile|challenge|are you a robot"
-                            + "|verify you are human|verification failed|verification required"
-                            + "|captcha required|complete the captcha|too many (?:requests|attempts)"
+                    "(?i)(are you a robot|verify (?:that )?you are (?:a )?human"
+                            + "|verification (?:failed|required)"
+                            + "|captcha (?:is )?(?:required|failed|invalid|incorrect|wrong|missing|expired)"
+                            + "|(?:invalid|incorrect|wrong|missing) captcha"
+                            + "|(?:complete|solve|enter) the (?:captcha|challenge)"
+                            + "|challenge (?:failed|required)|checking your browser|just a moment"
+                            + "|too many (?:requests|attempts)"
                             + "|rate limit|request blocked|access denied|security check)");
 
     private final List<Pattern> extraStrips;
