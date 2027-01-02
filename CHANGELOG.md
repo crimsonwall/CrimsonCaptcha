@@ -5,6 +5,18 @@ All notable changes to CrimsonCaptcha will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- MCP tools for AI clients. They load only when the ZAP MCP add-on is installed. Results are redacted.
+- Test results are published on the ZAP event bus, for example for Crimson Assist.
+
+### Fixed
+
+- The controls and results of a "Save as" copy do not show when you open the original again.
+- No test result is published after the add-on unloads.
+
 ## [0.1.2] - 2026-12-31
 
 ### Changed

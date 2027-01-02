@@ -47,6 +47,7 @@ import com.crimsonwall.crimsoncaptcha.ui.PopupMenuSetBaseline;
 import com.crimsonwall.crimsoncaptcha.ui.PopupMenuTestForm;
 import java.net.URI;
 import java.net.URL;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.IdentityHashMap;
 import java.util.Iterator;
@@ -149,6 +150,12 @@ public final class ExtensionCrimsonCaptcha extends ExtensionAdaptor implements H
     /** The session that owns the state in memory. */
     private volatile long activeSessionId = -1;
 
+    /** The session file of the state in memory. Empty text for a session with no file. */
+    private volatile String activeSessionFile = "";
+
+    /** Shows if a session change was a save or an open. */
+    private final SessionData sessionData = new SessionData();
+
     /** Test-key alerts already raised. The passive rule is copied for each message. */
     private final Set<String> raisedTestKeys = ConcurrentHashMap.newKeySet();
 
@@ -212,6 +219,7 @@ public final class ExtensionCrimsonCaptcha extends ExtensionAdaptor implements H
     @Override
     public void hook(ExtensionHook extensionHook) {
         super.hook(extensionHook);
+        CaptchaTestEngine.openEvents();
 
         getControlStore();
         getTokenStore();
@@ -240,7 +248,10 @@ public final class ExtensionCrimsonCaptcha extends ExtensionAdaptor implements H
                 new SessionChangedListener() {
                     @Override
                     public void sessionChanged(Session session) {
-                        switchSession(session == null ? -1 : session.getSessionId());
+                        switchSession(
+                                session == null ? -1 : session.getSessionId(),
+                                SessionData.fileOf(session),
+                                sessionData.isSame(session));
                     }
 
                     @Override
@@ -248,6 +259,7 @@ public final class ExtensionCrimsonCaptcha extends ExtensionAdaptor implements H
                         // ZAP usually passes null here, so use the remembered id.
                         cancelPendingSave();
                         saveSessionStateNow(activeSessionId);
+                        sessionData.remember(Model.getSingleton().getSession());
                     }
 
                     @Override
@@ -269,6 +281,8 @@ public final class ExtensionCrimsonCaptcha extends ExtensionAdaptor implements H
         }
         if (current != null) {
             activeSessionId = current.getSessionId();
+            activeSessionFile = SessionData.fileOf(current);
+            sessionData.remember(current);
             loadSessionState(current.getSessionId());
         }
 
@@ -279,9 +293,23 @@ public final class ExtensionCrimsonCaptcha extends ExtensionAdaptor implements H
 
     /** Moves the in-memory state to the session with this id. */
     void switchSession(long newId) {
-        if (newId >= 0 && newId == activeSessionId) {
+        switchSession(newId, activeSessionFile, true);
+    }
+
+    /**
+     * Moves the in-memory state to a session. The same data with the same ID is a save. A "Save
+     * as" copy has the ID of its original, so the ID is not enough.
+     */
+    private void switchSession(long newId, String newFile, boolean sameData) {
+        if (newId >= 0 && newId == activeSessionId && sameData) {
             // ZAP also calls this after a session save. Keep the state.
-            saveSessionStateSoon();
+            if (newFile.equals(activeSessionFile)) {
+                saveSessionStateSoon();
+            } else {
+                // "Save as": write the state of the copy now.
+                activeSessionFile = newFile;
+                saveSessionStateNow(newId);
+            }
             return;
         }
         cancelPendingSave();
@@ -296,6 +324,7 @@ public final class ExtensionCrimsonCaptcha extends ExtensionAdaptor implements H
             testKeyUris.clear();
             getControlStore().clear();
             activeSessionId = newId;
+            activeSessionFile = newFile;
         } finally {
             loadingState = false;
         }
@@ -364,7 +393,7 @@ public final class ExtensionCrimsonCaptcha extends ExtensionAdaptor implements H
         if (loadingState || sessionId < 0) {
             return;
         }
-        Path file = sessionStateFile(sessionId);
+        Path file = stateFile(sessionId, activeSessionFile);
         if (file == null) {
             return;
         }
@@ -374,6 +403,12 @@ public final class ExtensionCrimsonCaptcha extends ExtensionAdaptor implements H
                             ? Map.of()
                             : testingService.snapshotResults();
             SessionStateStore.save(file, getControlStore().all(), getTokenStore(), results);
+            // A session file that was moved, or a snapshot, has no file of its own. It uses
+            // the file of the ID.
+            Path shared = stateFile(sessionId, "");
+            if (!file.equals(shared)) {
+                SessionStateStore.save(shared, getControlStore().all(), getTokenStore(), results);
+            }
         } catch (Exception e) {
             LOGGER.debug("Could not persist Crimson Captcha session state", e);
         }
@@ -383,9 +418,12 @@ public final class ExtensionCrimsonCaptcha extends ExtensionAdaptor implements H
         if (sessionId < 0) {
             return;
         }
-        Path file = sessionStateFile(sessionId);
+        Path file = stateFile(sessionId, activeSessionFile);
         if (file == null) {
             return;
+        }
+        if (!Files.exists(file)) {
+            file = stateFile(sessionId, "");
         }
         loadingState = true;
         try {
@@ -419,13 +457,17 @@ public final class ExtensionCrimsonCaptcha extends ExtensionAdaptor implements H
     }
 
 
-    private static Path sessionStateFile(long sessionId) {
+    private static Path stateFile(long sessionId, String sessionFile) {
         try {
             String home = Constant.getZapHome();
             if (home == null || home.isBlank()) {
                 return null;
             }
-            return Path.of(home, "crimsoncaptcha", "sessions", "session-" + sessionId + ".json");
+            return Path.of(
+                    home,
+                    "crimsoncaptcha",
+                    "sessions",
+                    SessionData.stateName(sessionId, sessionFile));
         } catch (RuntimeException e) {
             return null;
         }
@@ -1082,6 +1124,16 @@ public final class ExtensionCrimsonCaptcha extends ExtensionAdaptor implements H
 
     @Override
     public void unload() {
+        try {
+            release();
+        } finally {
+            // Close the events last. Do this also when an earlier step fails.
+            CaptchaTestEngine.closeEvents();
+        }
+    }
+
+    /** Stops the work of the add-on and frees its resources. */
+    private void release() {
         ZAP.getEventBus()
                 .unregisterConsumer(
                         alertConsumer, AlertEventPublisher.getPublisher().getPublisherName());

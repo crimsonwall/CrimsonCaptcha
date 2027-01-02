@@ -17,6 +17,7 @@
  */
 package com.crimsonwall.crimsoncaptcha.test;
 
+import com.crimsonwall.crimsoncaptcha.CoverageEvents;
 import com.crimsonwall.crimsoncaptcha.alert.FindingType;
 import com.crimsonwall.crimsoncaptcha.catalog.TriageStatus;
 import com.crimsonwall.crimsoncaptcha.catalog.ControlStore;
@@ -243,6 +244,45 @@ public final class CaptchaTestEngine {
      * @param selected probes to run (the absent-token baseline runs first when enabled)
      */
     public TestRunResult run(FormControlRecord record, EnumSet<TestType> selected) {
+        TestRunResult result = runTests(record, selected);
+        // Tell other add-ons that this control was tested.
+        if (!result.getOutcomes().isEmpty()) {
+            publishTested(record);
+        }
+        return result;
+    }
+
+    // Guards eventsClosed. A run cannot publish while the unload closes the events.
+    private static final Object EVENT_LOCK = new Object();
+
+    // True after the unload. A run that still ends must not register the publisher again.
+    private static boolean eventsClosed;
+
+    /** Permits events again. Call this when the add-on loads. */
+    public static void openEvents() {
+        synchronized (EVENT_LOCK) {
+            eventsClosed = false;
+        }
+    }
+
+    /** Stops all later events and removes the publisher. Call this when the add-on unloads. */
+    public static void closeEvents() {
+        synchronized (EVENT_LOCK) {
+            eventsClosed = true;
+            CoverageEvents.close();
+        }
+    }
+
+    private static void publishTested(FormControlRecord record) {
+        synchronized (EVENT_LOCK) {
+            if (!eventsClosed) {
+                CoverageEvents.publish(
+                        "WSTG-BUSL-07", record.getMethod(), record.getActionUrl(), "", true);
+            }
+        }
+    }
+
+    private TestRunResult runTests(FormControlRecord record, EnumSet<TestType> selected) {
         TestRunResult result = new TestRunResult(record.getKey());
         runThrottled = false;
         absentResponse = null;
